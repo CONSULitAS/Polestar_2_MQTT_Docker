@@ -104,19 +104,28 @@ the run before network access. See the [container persistence acceptance record]
 7. build and run this branch with `docker compose up --build`
 
 The compose setup mounts `./local-files` into the container automatically.
-The current container completes one Data Portal cycle and exits; automatic restart is disabled.
-Persistent polling, container status/LWT, and separate openWB forwarding remain pending.
+The container polls continuously and restarts automatically (`restart: unless-stopped`).
+Battery, location, availability, exterior and parking climatization are read every
+`POLESTAR_CYCLE` seconds (default 270); all other endpoints every `POLESTAR_SLOW_CYCLE`
+seconds (default 1800). This plans about 2,100 of the portal's 10,000 daily API calls;
+intervals that would plan more than 8,000 are rejected at startup. The calls used today
+are published to `<MQTT_BASE_TOPIC>/container/api_calls_today`. The Docker healthcheck
+reports unhealthy if the polling loop has not refreshed its heartbeat for 15 minutes.
+See [continuous operation](doc/operations.md#dauerbetrieb-polling).
+Separate openWB forwarding remains pending.
 
 ## Local startup
 
 1. create `.env` from `.env.example`
 2. create `.env_local` from `.env_local.example`
 3. adjust both files to your environment
-4. run `./run_local.sh`
+4. run `./run_local.sh` (continuous polling; stop with Ctrl+C)
 
 `run_local.sh` creates `.venv` if needed, installs Python dependencies, and then starts the app locally.
+A local broker such as Mosquitto (`brew install mosquitto`, then `mosquitto -v`) works for
+development with `MQTT_BROKER="localhost"`.
 
-The default start and the explicit command below both execute a single cycle:
+For a single cycle instead of continuous polling, use:
 
 ```bash
 ./run_local.sh runonce
@@ -162,8 +171,8 @@ See [the mapping documentation](doc/README.md#data-portal-mapping-json-pfad-zu-z
 
 `./run_soc_check.sh`, `./run_local.sh soc-check`, and `python -m polestar_mqtt.soc_check`
 are compatibility entry points for this same command and **now also publish to MQTT**.
-`./run_local.sh` and `./run_local.sh runonce` use the same Data Portal command. It does not run
-a polling loop or forward separately to the openWB broker. It publishes
+`./run_local.sh runonce` runs one Data Portal cycle; `./run_local.sh` (mode `run`) polls
+continuously. Neither forwards separately to the openWB broker. Both publish
 [operational status and an offline LWT](doc/operations.md#mqtt-betriebsstatus-des-einmallaufs);
 a completed one-shot run is expected to report `offline`.
 

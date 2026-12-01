@@ -639,3 +639,26 @@ def test_missing_scope_403_remains_endpoint_failure(requests_mock):
 
     assert failures == {catalog[0].path_template: "DataPortalForbiddenError"}
     assert len(results) == len(catalog) - 1
+
+
+# Nach Ablauf der Zyklusfrist werden verbleibende Endpunkte ohne Request übersprungen.
+def test_catalog_deadline_skips_remaining_endpoints(requests_mock):
+    from polestar_mqtt.polestar_api import CYCLE_DEADLINE_FAILURE
+
+    catalog = catalog_for_tests()
+    for endpoint in catalog:
+        requests_mock.get(BASE_URL + endpoint.request_path(VIN), json={"data": {}})
+    ticks = iter([0.0, 5.0, 10.0])
+    client, _ = make_client()
+
+    results, failures = client.get_catalog(
+        catalog, VIN, deadline=5.0, monotonic=lambda: next(ticks),
+    )
+
+    assert list(results) == [catalog[0].path_template]
+    assert failures == {
+        catalog[1].path_template: CYCLE_DEADLINE_FAILURE,
+        catalog[2].path_template: CYCLE_DEADLINE_FAILURE,
+    }
+    assert requests_mock.call_count == 1
+    assert client._http_client.request_count == 1

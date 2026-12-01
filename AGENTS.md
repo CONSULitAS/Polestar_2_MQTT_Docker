@@ -1,11 +1,12 @@
 # AGENTS.md
 
 ## Ziel des Projekts
-Dieses Repository betreibt einen Docker-basierten Gateway zwischen der Polestar API und MQTT. Die Data-Portal-Laufzeit liest Fahrzeugdaten über die offizielle REST-API und veröffentlicht diese an einen MQTT-Broker. Aktuell ist ein Einmallauf mit MQTT-Betriebsstatus und Offline-LWT implementiert; dauerhaftes Polling, automatischer Reconnect und separate OpenWB-Weiterleitung bleiben offene Migrationsaufgaben.
+Dieses Repository betreibt einen Docker-basierten Gateway zwischen der Polestar API und MQTT. Die Data-Portal-Laufzeit liest Fahrzeugdaten über die offizielle REST-API und veröffentlicht diese an einen MQTT-Broker. Implementiert sind ein Dauerbetrieb mit gestaffeltem Polling, MQTT-Reconnect, Betriebsstatus und Offline-LWT sowie ein Einmallauf; separate OpenWB-Weiterleitung bleibt eine offene Migrationsaufgabe.
 
 ## Primäre Komponenten
 - `src/polestar_mqtt/`: Data-Portal-Konfiguration, OAuth, API-Zugriffe und MQTT-Publishing
-- `src/polestar_mqtt/runonce.py`: ausführbarer Einmallauf
+- `src/polestar_mqtt/service.py`: Dauerbetrieb (Container-Standard)
+- `src/polestar_mqtt/runonce.py`: ausführbarer Einmallauf und gemeinsame Zyklusschritte
 - `api/Polestar_DataPortalAPI.json`: gebündelte OpenAPI-Spezifikation
 - `docker-compose.yml` / `docker-compose_example.yml`: Container-Betrieb
 - `.env` und `.env_local`: Laufzeitkonfiguration

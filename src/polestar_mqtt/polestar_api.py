@@ -34,6 +34,7 @@ VEHICLE_ACCESS_ERROR_CODES = frozenset({
 DEFAULT_MAX_TRANSIENT_RETRIES = 3
 DEFAULT_INITIAL_BACKOFF_SECONDS = 1.0
 DEFAULT_MAX_BACKOFF_SECONDS = 30.0
+CYCLE_DEADLINE_FAILURE = "CycleDeadlineExceeded"
 logger = logging.getLogger(__name__)
 NO_VEHICLE_DATA_PATTERN = re.compile(r"No .* data is available for this vehicle")
 
@@ -183,6 +184,7 @@ class DataPortalHttpClient:
         self.session = session if session is not None else requests.Session()
         self._owns_session = session is None
         self._sensitive_values: set[str] = set()
+        self.request_count = 0
         self.session.headers.setdefault("Accept", "application/json")
 
     def request(
@@ -203,6 +205,8 @@ class DataPortalHttpClient:
             headers.get("x-client-id", ""),
             body.get("clientId", ""), body.get("clientSecret", ""),
         )))
+        # Every attempt counts towards the portal's daily call limit.
+        self.request_count += 1
         response = self.session.request(method, f"{self.base_url}{path}", **kwargs)
         if response.status_code >= 400:
             code, message = _error_details(response)
@@ -480,8 +484,14 @@ class DataPortalClient:
             raise DataPortalResponseError("Vehicle endpoint returned a non-object response")
         return payload
 
+    def reset_exclusions(self) -> None:
+        """Allow endpoints excluded for missing vehicle data to be requested again."""
+
+        self._excluded_paths.clear()
+
     def get_catalog(
-        self, catalog: tuple[Endpoint, ...], vin: str,
+        self, catalog: tuple[Endpoint, ...], vin: str, *,
+        deadline: float | None = None, monotonic: Callable[[], float] = time.monotonic,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
         """Read endpoints and retain safe diagnostics for requests made in this cycle."""
 
@@ -489,6 +499,10 @@ class DataPortalClient:
         failures = {}
         self.endpoint_logs = {}
         for endpoint in catalog:
+            if deadline is not None and monotonic() >= deadline:
+                # Skipped without a request; the caller keeps the endpoint due.
+                failures[endpoint.path_template] = CYCLE_DEADLINE_FAILURE
+                continue
             state = "OK"
             try:
                 responses[endpoint.path_template] = self.get_endpoint(endpoint, vin)

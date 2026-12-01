@@ -57,6 +57,8 @@ def test_loads_valid_configuration_with_defaults(
     assert config.openwb_port == 1883
     assert config.openwb_lp_num == 1
     assert config.vehicle_model == ""
+    assert config.polestar_slow_cycle == 1800
+    assert config.health_file.as_posix() == "/tmp/polestar_mqtt.health"
 
 
 @pytest.mark.parametrize("value", ["", "   "])
@@ -178,6 +180,8 @@ def test_reports_all_missing_required_values_without_secrets() -> None:
             "POLESTAR_CLIENT_SECRET_EXPIRES_AT must use YYYY-MM-DD",
         ),
         ({"TZ": "Invalid/Timezone"}, "TZ contains unknown timezone"),
+        ({"POLESTAR_SLOW_CYCLE": "slow"}, "POLESTAR_SLOW_CYCLE must be an integer"),
+        ({"POLESTAR_SLOW_CYCLE": "100"}, "POLESTAR_SLOW_CYCLE must not be shorter"),
     ],
 )
 # Ungültige VINs, Intervalle, Ablaufdaten und Zeitzonen verhindern den Start.
@@ -243,3 +247,10 @@ def test_loads_vehicle_model(valid_environment):
     )
 
     assert config.vehicle_model == "Polestar 2"
+
+
+# Ohne eigenes langsames Intervall wird es nie kürzer als der schnelle Zyklus.
+def test_slow_cycle_defaults_to_at_least_fast_cycle(valid_environment):
+    config = DataPortalConfig.from_environment({**valid_environment, "POLESTAR_CYCLE": "3600"})
+
+    assert config.polestar_slow_cycle == 3600

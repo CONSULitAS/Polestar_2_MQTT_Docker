@@ -26,6 +26,8 @@ DEFAULT_POLESTAR_API_BASE_URL = (
 
 DEFAULT_TIMEZONE = "Europe/Berlin"
 DEFAULT_POLESTAR_CYCLE_SECONDS = 270
+DEFAULT_POLESTAR_SLOW_CYCLE_SECONDS = 1800
+DEFAULT_HEALTH_FILE = Path("/tmp/polestar_mqtt.health")
 MIN_POLESTAR_CYCLE_SECONDS = 10
 DEFAULT_MQTT_BROKER = "localhost"
 DEFAULT_MQTT_PORT = 1883
@@ -130,6 +132,8 @@ class DataPortalConfig:
     openwb_lp_num: int
     openapi_file: Path = DEFAULT_POLESTAR_OPENAPI_FILE
     vehicle_model: str = ""
+    polestar_slow_cycle: int = DEFAULT_POLESTAR_SLOW_CYCLE_SECONDS
+    health_file: Path = DEFAULT_HEALTH_FILE
 
     def redact(self, text: str) -> str:
         """Redact every secret held by this configuration from text."""
@@ -199,6 +203,15 @@ class DataPortalConfig:
                 "POLESTAR_CYCLE must be at least "
                 f"{MIN_POLESTAR_CYCLE_SECONDS} seconds"
             )
+        try:
+            polestar_slow_cycle = int(
+                values.get("POLESTAR_SLOW_CYCLE", "").strip()
+                or max(DEFAULT_POLESTAR_SLOW_CYCLE_SECONDS, polestar_cycle)
+            )
+        except ValueError as error:
+            raise ConfigurationError("POLESTAR_SLOW_CYCLE must be an integer") from error
+        if polestar_slow_cycle < polestar_cycle:
+            raise ConfigurationError("POLESTAR_SLOW_CYCLE must not be shorter than POLESTAR_CYCLE")
         mqtt_broker = values.get("MQTT_BROKER", "").strip() or DEFAULT_MQTT_BROKER
         mqtt_port = int(values.get("MQTT_PORT", str(DEFAULT_MQTT_PORT)))
         mqtt_keepalive = int(
@@ -254,4 +267,8 @@ class DataPortalConfig:
                 values.get("POLESTAR_OPENAPI_FILE", "").strip() or DEFAULT_POLESTAR_OPENAPI_FILE
             ),
             vehicle_model=" ".join(values.get(POLESTAR_MODEL_ENV, "").split()),
+            polestar_slow_cycle=polestar_slow_cycle,
+            health_file=Path(
+                values.get("POLESTAR_HEALTH_FILE", "").strip() or DEFAULT_HEALTH_FILE
+            ),
         )
