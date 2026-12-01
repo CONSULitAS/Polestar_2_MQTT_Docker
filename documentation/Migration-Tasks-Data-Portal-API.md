@@ -747,14 +747,20 @@ Es wurde kein Container gebaut oder gestartet.
 - [x] Endpunkte über optionales `POLESTAR_MODEL` anhand `x-supported-models` filtern; Token-Scope aus gefiltertem Katalog bilden.
 - [x] `403` mit `AUTHZ_VIN_UNAUTHORIZED` / `AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE` beendet den Katalogabruf nach dem ersten Treffer.
 - [x] `Retry-After` oberhalb der Backoff-Obergrenze führt ohne Wartezeit zum Fehler statt zu unbegrenztem Blockieren.
-- [ ] Tageslimit (10.000 Calls je Client) absichern: Mindestzyklus aus Endpunktanzahl ableiten (≈ 150 s bei 17 Calls/Zyklus statt 10 s), Calls je Tag zählen und als Betriebsstatus publizieren, bei Erschöpfung bis zum Tageswechsel pausieren.
+- [ ] Tageslimit (10.000 Calls je Client) absichern: Mindestzyklus aus der tatsächlichen Calls-Anzahl je Zyklus ableiten statt fester 10 s, Calls je Tag zählen und als Betriebsstatus publizieren, bei Erschöpfung bis zum Tageswechsel pausieren.
+  - Gemessen am 2026-12-01 (gemockter Einmallauf mit gebündelter OpenAPI): 17 Calls ohne Modellfilter (1 Token, 1 `/v1/vehicles`, 15 Endpunkte), 16 mit `POLESTAR_MODEL="Polestar 2"` (14 Endpunkte), jeweils ohne Retries. Bei 270 s Zyklus ≈ 320 Zyklen/Tag ≈ 5.100–5.400 Calls; bei 16 Calls/Zyklus liegt der rechnerische Mindestzyklus bei ≈ 138 s ohne Retry-Reserve.
+  - Im Dauerlauf nicht jeden Zyklus nötig: Token nur bei Ablauf (`expiresIn`), `/v1/vehicles` z. B. stündlich, NoData-Endpunkte (z. B. `is-at-charge-location`) ausgeschlossen. Klären, ob `/token` überhaupt auf das Tageslimit zählt.
+- [ ] Gestaffeltes Polling: schnell veränderliche Endpunkte (`battery`, `location`, `availability`, `exterior`, `parking-climatization`) je Zyklus, langsame (`health`, `odometer`, `pre-cleaning`, alle `charging/*`-Einstellungen) z. B. alle 30–60 min. Grobe Schätzung: ≈ 1.900 statt ≈ 5.100 Calls/Tag bei 270 s; Intervalle konfigurierbar machen.
 - [ ] Gesamtfrist je Polling-Zyklus einführen; der Worst Case aus Timeouts und Backoff darf den Zyklus nicht beliebig verlängern.
 - [ ] Endpunktausschlüsse zyklusübergreifend steuern: dauerhafte `403`/`404` nicht jeden Zyklus wiederholen, NoData-Ausschlüsse nach N Zyklen erneut prüfen.
 - [ ] `/v1/vehicles`-Prüfung nicht in jedem Zyklus ausführen (z. B. stündlich), Markt-/Berechtigungsverlust trotzdem zeitnah melden.
 - [ ] Verhalten des Token-Endpunkts bei nicht freigegebenen Scopes klären; ggf. Scope-Auswahl/Endpunkt-Ausschlüsse konfigurierbar machen (auch zum Abschalten von `location`).
 - [ ] Credential-Fehler (`401` am Token-Endpunkt) als eigenen Status in `container/credentials/*` melden.
 - [ ] Antwortvertrag schärfen: `meta` und `meta.domain` als Pflichtfelder prüfen; Veralten über `timestamp`/`metaReceivedAt`/`metaEventId` zyklusübergreifend erkennen.
-- [ ] Abweichung klären: `is-at-charge-location` laut Web-Doku nur Polestar 3, laut gebündelter OpenAPI alle Modelle (aktuell gilt die OpenAPI).
+- [ ] `is-at-charge-location`: laut Web-Doku nur Polestar 3, laut gebündelter OpenAPI alle Modelle. Lokaler Lauf am 2026-12-01 lieferte `404 / DATA_NOT_AVAILABLE` für das Fahrzeug – stützt die Web-Doku. Endpunkt für `Polestar 2` ausschließen (z. B. Modellliste der lokalen OpenAPI korrigieren oder Override-Liste), damit `POLESTAR_MODEL` ihn filtert.
+- [ ] `charge-locations` (laut Doku und OpenAPI nur Polestar 3) erzeugte im selben Lauf keine Fehlermeldung, wurde also vermutlich mit `200` beantwortet. Mit `debug_responses` prüfen, ob der Inhalt sinnvoll ist, bevor der Modellfilter ihn für Polestar 2 dauerhaft entfernt.
+- [ ] Startreihenfolge: MQTT-Verbindung vor den API-Abrufen aufbauen und prüfen. Ein lokaler Lauf am 2026-12-01 las alle Endpunkte und scheiterte erst danach an einem nicht auflösbaren Broker – jeder Lauf mit fehlerhafter MQTT-Konfiguration verbraucht so ≈ 17 Calls.
+- [ ] Verständliche Fehlermeldung bei MQTT-Verbindungsfehlern: statt `Data Portal runonce failed (gaierror)` z. B. `MQTT broker host could not be resolved` / `MQTT connection refused`, weiterhin ohne Hostnamen oder Zugangsdaten.
 - [ ] Katalog vorwärtskompatibel machen: unbekannte Pfade/`$ref` in einer lokalen OpenAPI überspringen und protokollieren statt den Start abzubrechen.
 - [ ] Optional: `location.altitude`/`speed` (Strings) numerisch publizieren, `utc0` bei Timer-Zeiten auswerten, `x-delegated-account-id` für Drittanbieter-Credentials unterstützen.
 

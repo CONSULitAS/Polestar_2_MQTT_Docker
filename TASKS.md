@@ -17,9 +17,14 @@ Die regulären Startwege verwenden vorerst den Data-Portal-Einmallauf.
 - [ ] Telemetrie-/Response-Validierung und strukturierte Diagnose weiter härten.
 - [ ] Tageslimit von 10.000 API-Calls im Dauerbetrieb absichern (Mindestzyklus, Call-Zähler, Zyklusfrist) – Details in M7.
 - [ ] Zyklusübergreifende Endpunktausschlüsse, Antwortvertrag (`meta`, Veralten) und Scope-Verhalten gemäß M7-Ergänzungen umsetzen.
+- [ ] Gestaffeltes Polling (schnelle vs. langsame Endpunkte), damit nicht jeder Zyklus alle 16–17 Calls verbraucht – Details in M7.
+- [ ] MQTT vor den API-Abrufen verbinden und MQTT-Verbindungsfehler verständlich melden (statt `gaierror`).
+- [ ] `is-at-charge-location` für Polestar 2 ausschließen und `charge-locations` per `debug_responses` prüfen.
 - [ ] Container-/Release-Abnahme gemäß M8/M8A/M9 abschließen.
 
 ## Chronologischer Verlauf
+
+- [x] 2026-12-01: Lokalen Einmallauf ausgewertet und Calls je Lauf nachgemessen: Abbruch mit `gaierror`, weil `MQTT_BROKER` in `.env_local` noch der Platzhalter `mqtt.example.local` war; die API-Abrufe liefen zuvor vollständig durch. `is-at-charge-location` lieferte `404 / DATA_NOT_AVAILABLE` (stützt die Web-Doku: nur Polestar 3). Ein Lauf braucht nachgemessen 17 Calls (16 mit `POLESTAR_MODEL="Polestar 2"`). Folgeaufgaben (Startreihenfolge, Fehlermeldung, gestaffeltes Polling, Modellliste) in M7 erfasst.
 
 - [x] 2026-12-01: Abgleich mit der Data-Portal-Dokumentation umgesetzt (erster Teil): optionaler Modellfilter `POLESTAR_MODEL` über `x-supported-models`, Abbruch des Katalogabrufs bei fahrzeugbezogenem `403` (`AUTHZ_*`), `502`/`504` als temporäre Fehler, `Retry-After` oberhalb der Backoff-Grenze ohne Blockieren, höchstens ein 401-Token-Neubezug je Request und begrenzte Retries am Token-Endpunkt. Ruff und 436 Unit-Tests erfolgreich; lokaler API-Lauf mangels `.env`/`.env_local` nicht ausgeführt. Offene Punkte als M7-Ergänzungen erfasst.
 
