@@ -34,6 +34,8 @@ services:
       POLESTAR_CLIENT_SECRET_EXPIRES_AT: "${POLESTAR_CLIENT_SECRET_EXPIRES_AT}"
       # VIN of the vehicle (one container per vehicle with its own VIN)
       POLESTAR_VIN:                      "${POLESTAR_VIN}"
+      # optional: vehicle model as named in the API spec, skips unsupported endpoints
+      POLESTAR_MODEL:                    "Polestar 2"
 
       # standard configuration
       TZ:                "Europe/Berlin"

@@ -18,6 +18,7 @@ POLESTAR_CLIENT_SECRET_EXPIRES_AT_ENV = "POLESTAR_CLIENT_SECRET_EXPIRES_AT"
 POLESTAR_ACCOUNT_ID_ENV = "POLESTAR_ACCOUNT_ID"
 POLESTAR_VIN_ENV = "POLESTAR_VIN"
 POLESTAR_API_BASE_URL_ENV = "POLESTAR_API_BASE_URL"
+POLESTAR_MODEL_ENV = "POLESTAR_MODEL"
 
 DEFAULT_POLESTAR_API_BASE_URL = (
     "https://pc-api.polestar.com/eu-north-1/data-portal/m2m"
@@ -128,6 +129,7 @@ class DataPortalConfig:
     openwb_port: int
     openwb_lp_num: int
     openapi_file: Path = DEFAULT_POLESTAR_OPENAPI_FILE
+    vehicle_model: str = ""
 
     def redact(self, text: str) -> str:
         """Redact every secret held by this configuration from text."""
@@ -251,4 +253,5 @@ class DataPortalConfig:
             openapi_file=Path(
                 values.get("POLESTAR_OPENAPI_FILE", "").strip() or DEFAULT_POLESTAR_OPENAPI_FILE
             ),
+            vehicle_model=" ".join(values.get(POLESTAR_MODEL_ENV, "").split()),
         )

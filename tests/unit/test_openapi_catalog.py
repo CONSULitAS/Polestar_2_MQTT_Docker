@@ -314,3 +314,58 @@ def test_empty_catalog_does_not_request_implicit_default_scopes():
 
     with pytest.raises(ConfigurationError, match="at least one scope"):
         aggregate_scopes(())
+
+
+def model_catalog():
+    from polestar_mqtt.openapi_catalog import build_endpoint_catalog
+
+    def operation(models):
+        result = {"x-required-scopes": ["test/read"]}
+        if models is not None:
+            result["x-supported-models"] = models
+        return {"get": result}
+
+    return build_endpoint_catalog({"paths": {
+        "/v1/vehicles/{vin}/telemetry/all": operation(["Polestar 2", "Polestar 3"]),
+        "/v1/vehicles/{vin}/charging/p3-only": operation(["Polestar 3"]),
+        "/v1/vehicles/{vin}/charging/unlisted": operation(None),
+    }})
+
+
+# Der Modellfilter entfernt nur ausdrücklich nicht unterstützte Endpunkte.
+def test_model_filter_keeps_supported_and_unlisted_endpoints():
+    from polestar_mqtt.openapi_catalog import filter_catalog_by_model
+
+    filtered = filter_catalog_by_model(model_catalog(), "polestar 2")
+
+    assert [e.topic_root for e in filtered] == ["/charging/unlisted", "/telemetry/all"]
+
+
+# Ohne konfiguriertes Modell bleibt der Katalog vollständig.
+def test_empty_model_keeps_full_catalog():
+    from polestar_mqtt.openapi_catalog import filter_catalog_by_model
+
+    catalog = model_catalog()
+    assert filter_catalog_by_model(catalog, "") == catalog
+
+
+# Ein unbekanntes Modell ist ein Konfigurationsfehler statt eines stillen Leerlaufs.
+def test_unknown_model_is_rejected():
+    from polestar_mqtt.openapi_catalog import filter_catalog_by_model
+
+    with pytest.raises(ConfigurationError, match="POLESTAR_MODEL"):
+        filter_catalog_by_model(model_catalog(), "Polestar 9")
+
+
+# Für einen Polestar 2 entfällt laut Bundle der Polestar-3-Endpunkt charge-locations.
+def test_bundled_catalog_drops_polestar_3_endpoint_for_polestar_2(tmp_path):
+    from polestar_mqtt.openapi_catalog import (
+        build_endpoint_catalog, filter_catalog_by_model, load_openapi_document,
+    )
+
+    catalog = build_endpoint_catalog(load_openapi_document(tmp_path / "missing"))
+    roots = {e.topic_root for e in filter_catalog_by_model(catalog, "Polestar 2")}
+
+    assert "/charging/charge-locations" not in roots
+    assert "/charging/amp-limit" in roots
+    assert len(roots) == len(catalog) - 1

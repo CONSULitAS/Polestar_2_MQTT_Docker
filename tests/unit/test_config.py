@@ -56,6 +56,7 @@ def test_loads_valid_configuration_with_defaults(
     assert config.openwb_host == "localhost"
     assert config.openwb_port == 1883
     assert config.openwb_lp_num == 1
+    assert config.vehicle_model == ""
 
 
 @pytest.mark.parametrize("value", ["", "   "])
@@ -233,3 +234,12 @@ def test_api_base_accepts_explicit_https_host_port_and_path(valid_environment):
         **valid_environment, "POLESTAR_API_BASE_URL": "https://example.invalid:8443/custom/",
     })
     assert config.api_base_url == "https://example.invalid:8443/custom"
+
+
+# Das Fahrzeugmodell wird mit normalisiertem Leerraum übernommen.
+def test_loads_vehicle_model(valid_environment):
+    config = DataPortalConfig.from_environment(
+        {**valid_environment, "POLESTAR_MODEL": "  Polestar   2 "}
+    )
+
+    assert config.vehicle_model == "Polestar 2"

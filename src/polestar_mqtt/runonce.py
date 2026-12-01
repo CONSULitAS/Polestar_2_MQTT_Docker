@@ -11,7 +11,7 @@ import paho.mqtt.client as mqtt
 
 from polestar_mqtt.config import ConfigurationError, DataPortalConfig
 from polestar_mqtt.openapi_catalog import (
-    aggregate_scopes, build_endpoint_catalog, load_openapi_document,
+    aggregate_scopes, build_endpoint_catalog, filter_catalog_by_model, load_openapi_document,
 )
 from polestar_mqtt.operational_status import OperationalStatus, configure_last_will
 from polestar_mqtt.polestar_api import (
@@ -61,7 +61,9 @@ def run_once(config: DataPortalConfig) -> tuple[int, int]:
 
 
 def _run_once(config: DataPortalConfig, inventory: ManagedTopicInventory) -> tuple[int, int]:
-    catalog = build_endpoint_catalog(load_openapi_document(config.openapi_file))
+    catalog = filter_catalog_by_model(
+        build_endpoint_catalog(load_openapi_document(config.openapi_file)), config.vehicle_model,
+    )
     scope = aggregate_scopes(catalog)
     mapping = load_topic_mapping(config.mqtt_topic_mapping_file, config.mqtt_base_topic)
     battery_path = "/v1/vehicles/{vin}/telemetry/battery"
