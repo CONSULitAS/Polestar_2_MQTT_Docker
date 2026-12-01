@@ -12,6 +12,7 @@ ENV PATH="/app/venv/bin:$PATH"
 
 # Kopieren des Python-Skripts und der Requirements nach WORKDIR
 COPY src ./
+COPY api/Polestar_DataPortalAPI.json ./api/Polestar_DataPortalAPI.json
 
 # Python Virtualenv einrichten
 # Basissystem aktualisieren
@@ -26,11 +27,11 @@ EOF
 
 USER 999
 
-# Dummy für den Healthcheck, der immer erfolgreich ist (TODO: echten Healthcheck implementieren)
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import sys; sys.exit(0)"
+# Gesund, solange die Polling-Schleife ihren Heartbeat in den letzten 15 Minuten erneuert hat
+HEALTHCHECK --interval=60s --timeout=10s --start-period=120s --retries=3 \
+    CMD python -m polestar_mqtt.healthcheck
 
 # Befehl, der beim Start des Containers ausgeführt wird
-CMD ["python", "-u", "/app/Polestar_2_MQTT.py"]
+CMD ["python", "-u", "-m", "polestar_mqtt.service"]
 
 # ***** EOF *****

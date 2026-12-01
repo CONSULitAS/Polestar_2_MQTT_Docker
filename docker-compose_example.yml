@@ -12,41 +12,44 @@
 # - download and rename this file to 'docker-compose.yml' (remove '_example')
 # - create a '.env' file for your Polestar credentials and MQTT login if needed
 # - edit values under 'environment:' to match your needs
-# - optionally customize local-files/graphql_queries.py based on the sample file
+# - optionally configure local-files/mqtt_topic_mapping.csv from its sample
 # - no additional network needed
 # - start container with 'docker compose up'
 
-#version: '3.8' (deprecated)
-
 services:
   polestar2mqtt:
-    # build: . # only used for local build
-    image: consulitas/polestar_2_mqtt_docker:latest
+    build: .
+    image: polestar-data-portal:local
     container_name: "polestar2mqtt"
-    restart: always
+    restart: unless-stopped
+    # time for an in-flight HTTP request and the final "offline" status on SIGTERM
+    stop_grace_period: 60s
     environment:
+      # Credentials for Polestar Data Portal API (https://data-portal.polestar.com/de/api-credentials/docs)
+      # see "Account ID / x-client-id" in the "API Documentation" tab
+      POLESTAR_ACCOUNT_ID:               "${POLESTAR_ACCOUNT_ID}"
+      # generate an API credential in the "API Credential" tab
+      POLESTAR_CLIENT_ID:                "${POLESTAR_CLIENT_ID}"
+      POLESTAR_CLIENT_SECRET:            "${POLESTAR_CLIENT_SECRET}"
+      # copy "Expires on YYYY-MM-DD (90 days)" from the "API Credential" tab
+      POLESTAR_CLIENT_SECRET_EXPIRES_AT: "${POLESTAR_CLIENT_SECRET_EXPIRES_AT}"
+      # VIN of the vehicle (one container per vehicle with its own VIN)
+      POLESTAR_VIN:                      "${POLESTAR_VIN}"
+      # optional: vehicle model as named in the API spec, skips unsupported endpoints
+      POLESTAR_MODEL:                    "Polestar 2"
+
+      # standard configuration
       TZ:                "Europe/Berlin"
-      POLESTAR_EMAIL:    "${POLESTAR_EMAIL}"
-      POLESTAR_PASSWORD: "${POLESTAR_PASSWORD}"
-      POLESTAR_VIN:      "${POLESTAR_VIN}"
-      POLESTAR_CYCLE:    270 # seconds
+      POLESTAR_CYCLE:    270 # seconds, battery/location/availability/exterior/climate
+      POLESTAR_SLOW_CYCLE: 1800 # seconds, all other endpoints (health, odometer, charging settings)
       MQTT_BROKER:       "192.168.1.100" # IP or DNS name
       MQTT_PORT:         "1883"
       MQTT_USER:         "${MQTT_USER}" # keep empty in .env if broker has no login
       MQTT_PASSWORD:     "${MQTT_PASSWORD}" # keep empty in .env if broker has no password
       MQTT_BASE_TOPIC:   "polestar2"
 
-      # optional SoC forwarding to OpenWB v1 (e.g. if no NodeRed installation is available)
-      #OPENWB_HOST:     "openwb.lan or ip address of OpenWB"
-      #OPENWB_PUBLISH:  True
-      #OPENWB_PORT:     1883 # default 1883 if unset
-      #OPENWB_LP_NUM:   1 # optional: defaults to 1, change for other LP
     volumes:
       - ./local-files:/local-files
-    labels:
-      # automatic update using Watchtower (https://github.com/containrrr/watchtower) highly recommended
-      - "com.centurylinklabs.watchtower.enable=true"
-
     logging:
       driver: "json-file"
       options:
