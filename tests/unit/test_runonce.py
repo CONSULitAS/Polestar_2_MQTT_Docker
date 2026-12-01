@@ -785,3 +785,17 @@ def test_offline_ack_failure_keeps_will_active(run_setup):
     client.disconnect.assert_not_called()
     client.socket.return_value.shutdown.assert_called_once()
     client.loop_stop.assert_called_once()
+
+
+# Ein nicht auflösbarer Broker wird verständlich, aber ohne Hostnamen gemeldet.
+def test_unresolvable_broker_has_clear_message(run_setup, capsys):
+    import socket
+
+    client, _, _, _ = run_setup
+    client.connect.side_effect = socket.gaierror(8, "mqtt.example.local not known")
+
+    assert main() == 1
+
+    output = capsys.readouterr().out
+    assert "MQTT broker host could not be resolved" in output
+    assert "mqtt.example.local" not in output

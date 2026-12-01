@@ -5,9 +5,14 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
 
 ## Komponenten
 - Offizielle Polestar Data Portal M2M API (`pc-api.polestar.com`)
-- Data-Portal-Einmallauf (`src/polestar_mqtt/runonce.py`)
+- Data-Portal-Dauerbetrieb (`src/polestar_mqtt/service.py`): eine MQTT-Verbindung,
+  ein HTTP-/Token-Client und gestaffelte Endpunktabrufe über alle Zyklen
+- Data-Portal-Einmallauf (`src/polestar_mqtt/runonce.py`); stellt zugleich die
+  gemeinsamen Schritte `fetch_cycle()`, `plan_publications()` und
+  `publish_cycle()` bereit, die der Dauerbetrieb je Zyklus verwendet
+- Healthcheck (`src/polestar_mqtt/healthcheck.py`) über eine Heartbeat-Datei
 - MQTT-Broker (z. B. Mosquitto)
-- Geplant: separate OpenWB-v1-Weiterleitung und dauerhafter Polling-Betrieb
+- Geplant: separate OpenWB-v1-Weiterleitung
 
 ## Datenfluss
 1. Dienst liest ENV-Konfiguration.
@@ -132,8 +137,7 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
   Dateien führen zu Exit-Code 2 ohne Ausgabe von Dateiinhalten oder Pfaden.
   Der geladene Snapshot wird nicht automatisch aktualisiert; eine neue Datei
   wirkt erst beim nächsten Prozessstart. Auth-only- und SoC-Diagnose bleiben
-  unabhängig. Der dauerhafte Start-/Polling-Ablauf bleibt M7 vorbehalten;
-  der Container startet aktuell ebenfalls den Einmallauf.
+  unabhängig. Der Dauerbetrieb lädt Katalog und Mapping ebenfalls einmal beim Start.
 - Automatisch übernommen werden nur kompatible `GET`-Operationen unter den
   freigegebenen Telemetrie- und Charging-Pfaden.
 - Token- und Fahrzeuglistenabruf sowie VIN-, SoC- und Sicherheitsvalidierung
@@ -145,7 +149,9 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
 
 ## Migrationsstand
 - Der alte Polestar-ID-/GraphQL-Code und seine Tests wurden entfernt.
-- Lokaler Start, Testskript und Docker verwenden den Data-Portal-Einmallauf.
+- Lokaler Start (`./run_local.sh`) und Docker verwenden den Dauerbetrieb;
+  das Testskript prüft Ende-zu-Ende weiterhin mit dem Einmallauf.
 - Die Tests unter `tests/unit/` verwenden die Root-Konfiguration `pytest.ini`.
 - Der Einmallauf publiziert Betriebsstatus, Credential-Zustand und ein Offline-LWT.
-- Dauerhaftes Polling, automatischer MQTT-Reconnect und OpenWB-Weiterleitung bleiben offen.
+- Dauerhaftes Polling mit automatischem MQTT-Reconnect ist umgesetzt (M7);
+  OpenWB-Weiterleitung bleibt offen.
