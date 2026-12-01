@@ -28,6 +28,8 @@ Die Umsetzung ist offen; Planbasis ist Commit `644ead8`.
 
 ## Chronologischer Verlauf
 
+- [x] 2026-12-01: Lokalen Dauerbetrieb über vier echte Zyklen beobachtet: erster Zyklus 14 Endpunkte / 16 Calls, danach je 5 schnelle Endpunkte / 5 Calls ohne erneuten Token- oder Fahrzeuglistenabruf – entspricht der Planung (≈ 2.100 Calls/Tag).
+
 - [x] 2026-12-01: Dauerbetrieb (`polestar_mqtt.service`) umgesetzt und als Container- und `run_local.sh`-Standard eingebunden: MQTT vor API, eine persistente Verbindung mit Reconnect und erneutem `online`, gestaffeltes Polling (270 s / 1800 s, ≈ 2.100 geplante Calls/Tag), Budgetprüfung beim Start, Tageszähler `container/api_calls_today`, Zyklusfrist, stündliche Fahrzeugprüfung, 30-min-Pause bei Berechtigungsfehlern, unterbrechbare Wartezeiten, SIGTERM mit bestätigtem `offline`, Heartbeat-Healthcheck und `restart: unless-stopped`. Einmallauf in wiederverwendbare Schritte zerlegt (Verhalten unverändert) und mit klarer MQTT-Fehlermeldung. Ruff, 464 Unit- und 4 MQTT-Integrationstests erfolgreich; lokaler Dauerlauf gegen echte API und Mosquitto mit sauberem SIGTERM. Container-Abnahme bestanden: `healthy` nach 10 s, UID 999, erster Zyklus mit 16 Calls, `docker stop` mit Exit-Code 0 und retained `offline`.
 
 - [x] 2026-12-01: Lokalen Einmallauf ausgewertet und Calls je Lauf nachgemessen: Abbruch mit `gaierror`, weil `MQTT_BROKER` in `.env_local` noch der Platzhalter `mqtt.example.local` war; die API-Abrufe liefen zuvor vollständig durch. `is-at-charge-location` lieferte `404 / DATA_NOT_AVAILABLE` (stützt die Web-Doku: nur Polestar 3). Ein Lauf braucht nachgemessen 17 Calls (16 mit `POLESTAR_MODEL="Polestar 2"`). Folgeaufgaben (Startreihenfolge, Fehlermeldung, gestaffeltes Polling, Modellliste) in M7 erfasst.
