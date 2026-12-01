@@ -414,7 +414,9 @@ def test_stops_after_one_token_refresh(
         (404, DataPortalNotFoundError),
         (429, DataPortalRateLimitError),
         (500, DataPortalServerError),
+        (502, DataPortalServiceUnavailableError),
         (503, DataPortalServiceUnavailableError),
+        (504, DataPortalServiceUnavailableError),
     ],
 )
 # HTTP-Fehler werden in die jeweils passende fachliche Exception übersetzt.
@@ -511,3 +513,72 @@ def test_http_error_identifies_endpoint_without_sensitive_path_values(
     ]
     assert VIN not in caplog.text
     assert "private-value" not in caplog.text
+
+
+@pytest.mark.parametrize("status_code", [502, 504])
+# Gateway-Fehler gelten als temporär und werden mit Backoff wiederholt.
+def test_retries_gateway_errors(requests_mock, status_code):
+    requests_mock.get(BATTERY_URL, [{"status_code": status_code}, {"json": battery_payload()}])
+    delays = []
+    client, _ = make_client(sleep=delays.append)
+
+    assert client.get_battery(VIN) == battery_payload()
+    assert len(delays) == 1
+
+
+# Ein Retry-After oberhalb der Backoff-Obergrenze blockiert nicht, sondern endet sofort.
+def test_retry_after_beyond_backoff_cap_fails_without_waiting(requests_mock):
+    requests_mock.get(BATTERY_URL, status_code=429, headers={"Retry-After": "3600"})
+    client, _ = make_client(max_backoff=30.0, sleep=lambda _: pytest.fail("must not wait"))
+
+    with pytest.raises(DataPortalRateLimitError):
+        client.get_battery(VIN)
+
+    assert requests_mock.call_count == 1
+
+
+# Ein Serverfehler zwischen zwei 401 erlaubt keinen zweiten Token-Neubezug.
+def test_single_token_refresh_survives_intermediate_transient_error(requests_mock):
+    requests_mock.get(BATTERY_URL, [
+        {"status_code": 401}, {"status_code": 503}, {"status_code": 401},
+    ])
+    client, provider = make_client(sleep=lambda _: None)
+
+    with pytest.raises(DataPortalAuthenticationError):
+        client.get_battery(VIN)
+
+    assert provider.force_refresh_calls == [False, True, False]
+    assert requests_mock.call_count == 3
+
+
+@pytest.mark.parametrize("code", ["AUTHZ_VIN_UNAUTHORIZED", "AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE"])
+# Eine fahrzeugbezogene 403-Verweigerung beendet den Zyklus ohne weitere Endpunktabrufe.
+def test_vehicle_access_denial_stops_catalog(requests_mock, code):
+    catalog = catalog_for_tests()
+    for endpoint in catalog:
+        requests_mock.get(BASE_URL + endpoint.request_path(VIN), status_code=403, json={
+            "error": {"code": code, "message": "denied"},
+        })
+    client, _ = make_client()
+
+    with pytest.raises(VehicleNotAuthorizedError) as error:
+        client.get_catalog(catalog, VIN)
+
+    assert error.value.status_code == 403
+    assert requests_mock.call_count == 1
+
+
+# Ein fehlender Scope betrifft nur den einzelnen Endpunkt; der Zyklus läuft weiter.
+def test_missing_scope_403_remains_endpoint_failure(requests_mock):
+    catalog = catalog_for_tests()
+    for endpoint in catalog:
+        requests_mock.get(BASE_URL + endpoint.request_path(VIN), json={"data": {}})
+    requests_mock.get(BASE_URL + catalog[0].request_path(VIN), status_code=403, json={
+        "error": {"code": "AUTHZ_SCOPE_MISSING", "message": "missing scope"},
+    })
+    client, _ = make_client()
+
+    results, failures = client.get_catalog(catalog, VIN)
+
+    assert failures == {catalog[0].path_template: "DataPortalForbiddenError"}
+    assert len(results) == len(catalog) - 1

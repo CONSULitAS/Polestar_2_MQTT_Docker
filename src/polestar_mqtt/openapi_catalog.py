@@ -181,6 +181,28 @@ def build_endpoint_catalog(document: dict) -> tuple[Endpoint, ...]:
     return tuple(sorted(endpoints, key=lambda endpoint: endpoint.path_template))
 
 
+def filter_catalog_by_model(
+    endpoints: tuple[Endpoint, ...], model: str,
+) -> tuple[Endpoint, ...]:
+    """Drop operations documented as unsupported for the configured vehicle model."""
+
+    if not model:
+        return endpoints
+    wanted = model.strip().casefold()
+    known = {
+        name.strip().casefold()
+        for endpoint in endpoints for name in endpoint.supported_models or ()
+    }
+    if wanted not in known:
+        raise ConfigurationError("POLESTAR_MODEL is not listed in the OpenAPI catalog")
+    # Operations without x-supported-models stay enabled for every model.
+    return tuple(
+        endpoint for endpoint in endpoints
+        if endpoint.supported_models is None
+        or wanted in {name.strip().casefold() for name in endpoint.supported_models}
+    )
+
+
 def aggregate_scopes(endpoints: tuple[Endpoint, ...]) -> str:
     """Build a deterministic token scope from the complete endpoint catalog."""
 

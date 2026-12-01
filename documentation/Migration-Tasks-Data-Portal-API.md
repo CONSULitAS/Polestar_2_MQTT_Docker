@@ -731,15 +731,32 @@ Es wurde kein Container gebaut oder gestartet.
 - [ ] Temporäre API-Fehler ohne Prozessende behandeln.
 - [ ] Ungültige lokale Konfiguration wie in M2 beim Start ablehnen. Berechtigungs- und Credential-Fehler zur Laufzeit klar kennzeichnen und mit langsamem Retry behandeln, damit MQTT-Status beobachtbar bleibt.
 - [ ] Zuständigkeit und Gesamtbudget für Retries zwischen HTTP-Client, TokenProvider und Polling festlegen; Anzahl der Versuche, Backoff-Obergrenzen und Verhalten nach Erschöpfung dokumentieren, damit verschachtelte Retries keine Request-Flut erzeugen.
-- [ ] Ergänzende M5-QS: `502` wie im MVP-Konzept als temporären Fehler behandeln und durch Regressionstest absichern.
-- [ ] Ergänzende M5-QS: Höchstens einen durch `401` ausgelösten Token-Neubezug pro fachlichem Request auch über gemischte Folgen wie `401 → 503 → 401` sicherstellen; einen bereits verbrauchten Auth-Retry nicht durch Transport- oder Serverfehler zurücksetzen.
-- [ ] Token-Endpunkt-Ausfälle und die Erholung nach ausgeschöpften Retries ausdrücklich testen.
+- [x] Ergänzende M5-QS: `502` wie im MVP-Konzept als temporären Fehler behandeln und durch Regressionstest absichern (zusätzlich `504`; 2026-12-01).
+- [x] Ergänzende M5-QS: Höchstens einen durch `401` ausgelösten Token-Neubezug pro fachlichem Request auch über gemischte Folgen wie `401 → 503 → 401` sicherstellen; einen bereits verbrauchten Auth-Retry nicht durch Transport- oder Serverfehler zurücksetzen (2026-12-01).
+- [x] Begrenzte Retries des Token-Endpunkts für Transportfehler und `429`/`5xx`; `400`/`401` ohne Retry (2026-12-01).
+- [ ] Erholung nach ausgeschöpften Token-Retries über mehrere Polling-Zyklen testen.
 - [ ] Eine enge Docker-Restart- oder Token-Request-Schleife verhindern.
 - [ ] SIGTERM-Verarbeitung und MQTT-Disconnect beibehalten bzw. testen.
 - [ ] Polling-, Backoff- und `Retry-After`-Wartezeiten unterbrechbar gestalten; SIGTERM während langer Wartezeiten und laufender Requests innerhalb einer dokumentierten Shutdown-Frist testen.
 - [ ] Systemzeitänderungen dürfen die Access-Token-Frist nicht verfälschen; monotone Zeit verwenden.
 - [ ] Quellzeit-Rückschritte gegenüber dem zuletzt akzeptierten Stand über mehrere Polling-Zyklen ablehnen; weder Telemetrie noch Inventarbereinigung für diese Antwort ausführen.
 - [ ] Integrationstests für mehrere Polling-Zyklen, Token-Erneuerung und Fehlererholung ergänzen.
+
+**Ergänzungen aus dem Abgleich mit der Data-Portal-Dokumentation (2026-12-01):**
+
+- [x] Endpunkte über optionales `POLESTAR_MODEL` anhand `x-supported-models` filtern; Token-Scope aus gefiltertem Katalog bilden.
+- [x] `403` mit `AUTHZ_VIN_UNAUTHORIZED` / `AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE` beendet den Katalogabruf nach dem ersten Treffer.
+- [x] `Retry-After` oberhalb der Backoff-Obergrenze führt ohne Wartezeit zum Fehler statt zu unbegrenztem Blockieren.
+- [ ] Tageslimit (10.000 Calls je Client) absichern: Mindestzyklus aus Endpunktanzahl ableiten (≈ 150 s bei 17 Calls/Zyklus statt 10 s), Calls je Tag zählen und als Betriebsstatus publizieren, bei Erschöpfung bis zum Tageswechsel pausieren.
+- [ ] Gesamtfrist je Polling-Zyklus einführen; der Worst Case aus Timeouts und Backoff darf den Zyklus nicht beliebig verlängern.
+- [ ] Endpunktausschlüsse zyklusübergreifend steuern: dauerhafte `403`/`404` nicht jeden Zyklus wiederholen, NoData-Ausschlüsse nach N Zyklen erneut prüfen.
+- [ ] `/v1/vehicles`-Prüfung nicht in jedem Zyklus ausführen (z. B. stündlich), Markt-/Berechtigungsverlust trotzdem zeitnah melden.
+- [ ] Verhalten des Token-Endpunkts bei nicht freigegebenen Scopes klären; ggf. Scope-Auswahl/Endpunkt-Ausschlüsse konfigurierbar machen (auch zum Abschalten von `location`).
+- [ ] Credential-Fehler (`401` am Token-Endpunkt) als eigenen Status in `container/credentials/*` melden.
+- [ ] Antwortvertrag schärfen: `meta` und `meta.domain` als Pflichtfelder prüfen; Veralten über `timestamp`/`metaReceivedAt`/`metaEventId` zyklusübergreifend erkennen.
+- [ ] Abweichung klären: `is-at-charge-location` laut Web-Doku nur Polestar 3, laut gebündelter OpenAPI alle Modelle (aktuell gilt die OpenAPI).
+- [ ] Katalog vorwärtskompatibel machen: unbekannte Pfade/`$ref` in einer lokalen OpenAPI überspringen und protokollieren statt den Start abzubrechen.
+- [ ] Optional: `location.altitude`/`speed` (Strings) numerisch publizieren, `utc0` bei Timer-Zeiten auswerten, `x-delegated-account-id` für Drittanbieter-Credentials unterstützen.
 
 **Abnahme:** Der Dienst läuft nach temporären HTTP- und MQTT-Problemen weiter und beendet sich bei SIGTERM sauber.
 

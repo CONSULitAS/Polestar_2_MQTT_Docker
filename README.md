@@ -58,6 +58,10 @@ Notes:
 6. Copy the date shown as **Expires on YYYY-MM-DD (90 days)** to
    `POLESTAR_CLIENT_SECRET_EXPIRES_AT`. Generate a replacement credential before this date.
 7. Enter the vehicle's 17-character VIN as `POLESTAR_VIN`.
+8. Optionally set `POLESTAR_MODEL` (for example `Polestar 2`). Endpoints that the OpenAPI
+   specification marks as unsupported for this model (`x-supported-models`) are then neither
+   requested nor included in the token scope, which saves API calls from the daily limit.
+   Leave it empty to request every endpoint.
 
 The App client ID identifies the API application. The Account ID is a separate value used as the
 required `x-client-id` header for vehicle and telemetry requests.

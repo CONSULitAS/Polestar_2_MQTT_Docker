@@ -73,6 +73,20 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
   einschließlich `data` und `meta`. Battery wird zusätzlich auf SoC, VIN und
   Zeitstempel geprüft; bei Fehlern werden nur ihre Ausgabe und ihr Mapping
   ausgelassen. Der dauerhafte Polling-Ablauf bleibt M7 vorbehalten.
+- `filter_catalog_by_model()` entfernt bei gesetztem `POLESTAR_MODEL` Operationen,
+  deren `x-supported-models` das Modell nicht nennen; Operationen ohne Modellangabe
+  bleiben erhalten, ein im Katalog unbekanntes Modell ist ein Konfigurationsfehler.
+  Der Token-Scope wird aus dem gefilterten Katalog gebildet.
+- Retry-Vertrag der Fachabrufe: `429`, `500`, `502`, `503`, `504` und
+  Transportfehler werden begrenzt mit Jitter wiederholt. Ein `Retry-After` oberhalb
+  der Backoff-Obergrenze führt ohne Wartezeit zum Fehler, statt den Lauf zu
+  blockieren. Pro Request ist höchstens ein durch `401` ausgelöster Token-Neubezug
+  erlaubt, auch über zwischenzeitliche temporäre Fehler hinweg. `403` mit
+  `AUTHZ_VIN_UNAUTHORIZED` oder `AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE` bricht den
+  gesamten Katalogabruf mit `VehicleNotAuthorizedError` ab; andere `403` (z. B.
+  fehlender Scope) bleiben Endpunktfehler.
+- Der `TokenProvider` wiederholt Transportfehler sowie `429`/`5xx` des
+  Token-Endpunkts begrenzt mit Jitter; `400`/`401` werden nicht wiederholt.
 - Der Einmallauf meldet bei bestätigter Veröffentlichung und Fehlern anderer
   Endpunkte `data_portal: partial` und `failed_endpoints`, Exit-Code 0. Sind keine
   publizierbaren Daten vorhanden, endet er vor MQTT mit Exit-Code 1; das bisherige

@@ -15,9 +15,13 @@ Die regulären Startwege verwenden vorerst den Data-Portal-Einmallauf.
 - [ ] Docker-HEALTHCHECK implementieren und im Dockerfile einbinden.
 - [ ] Separate OpenWB-Weiterleitung einschließlich konfigurierbarem Ziel-Topic umsetzen.
 - [ ] Telemetrie-/Response-Validierung und strukturierte Diagnose weiter härten.
+- [ ] Tageslimit von 10.000 API-Calls im Dauerbetrieb absichern (Mindestzyklus, Call-Zähler, Zyklusfrist) – Details in M7.
+- [ ] Zyklusübergreifende Endpunktausschlüsse, Antwortvertrag (`meta`, Veralten) und Scope-Verhalten gemäß M7-Ergänzungen umsetzen.
 - [ ] Container-/Release-Abnahme gemäß M8/M8A/M9 abschließen.
 
 ## Chronologischer Verlauf
+
+- [x] 2026-12-01: Abgleich mit der Data-Portal-Dokumentation umgesetzt (erster Teil): optionaler Modellfilter `POLESTAR_MODEL` über `x-supported-models`, Abbruch des Katalogabrufs bei fahrzeugbezogenem `403` (`AUTHZ_*`), `502`/`504` als temporäre Fehler, `Retry-After` oberhalb der Backoff-Grenze ohne Blockieren, höchstens ein 401-Token-Neubezug je Request und begrenzte Retries am Token-Endpunkt. Ruff und 436 Unit-Tests erfolgreich; lokaler API-Lauf mangels `.env`/`.env_local` nicht ausgeführt. Offene Punkte als M7-Ergänzungen erfasst.
 
 - [x] 2026-10-10: Betriebsstatus und Offline-LWT im Einmallauf umgesetzt: gültiger Battery-Abrufzeitpunkt, redigierte Fehlercodes und Exception-Typen sowie Credential-Status. Ruff und 414 Unit-Tests, vier MQTT-Integrationstests einschließlich LWT nach Prozessabbruch und lokaler API-/MQTT-Lauf mit 278 bestätigten Publishes erfolgreich. Dauerlauf-Integration separat offen.
 
