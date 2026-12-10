@@ -17,8 +17,133 @@
   - Ziel: konsistente defensive JSON-/Feldprüfung für alle API-Pfade.
   - Akzeptanz: keine ungefangenen Exceptions bei unvollständigen Antworten.
 
+## Priorität kritisch (Security)
+
+Stand 2026-12-10: kompletter Scan von `src/`, Tests-Skripten, `Dockerfile`,
+`docker-compose_example.yml` und CI-Workflows. `pip-audit` gegen die aktuell
+installierten Versionen meldet keine bekannten CVEs; die Git-Historie enthält
+keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
+
+### Kritisch
+
+- [x] S1 Token- und Session-Logging entschärfen
+  - Kontext: `src/auth.py` schrieb vollständige Refresh-Tokens, Access-Token-Präfixe,
+    Session-Cookies, `code_verifier` und `path_token` ins Log.
+  - Ziel: keine Secrets in Logs (AGENTS.md), nur gekürzte/maskierte Ausgabe.
+  - Akzeptanz: Logs enthalten keine vollständigen Tokens/Cookies mehr; Login/Refresh unverändert.
+  - Erledigt 2026-12-10: `_mask_secret()` loggt Länge und SHA-256-Fingerabdruck
+    (`access_token = <1028 chars, sha256:26e1a4a0>`), damit Rotation sichtbar bleibt.
+    Tests decken Token-, Refresh- und Session-Material ab.
+
+- [ ] S2 MQTT-Kommunikation absichern (TLS)
+  - Kontext: `src/Polestar_2_MQTT.py` verbindet Broker und OpenWB nur per Klartext
+    auf Port 1883; `username_pw_set()` überträgt Zugangsdaten unverschlüsselt.
+  - Ziel: optionales TLS (`MQTT_TLS`, CA-Pfad, Zertifikatsprüfung) für Broker und OpenWB.
+  - Akzeptanz: TLS-Betrieb per ENV aktivierbar, Klartext bleibt rückwärtskompatibel,
+    Doku (`README`, `doc/operations.md`) aktualisiert.
+
+### Hoch
+
+- [ ] S3 Zugangsdaten nicht über Container-Umgebungsvariablen führen
+  - Kontext: `docker-compose_example.yml` reicht `POLESTAR_PASSWORD`, `MQTT_PASSWORD`
+    als ENV durch (sichtbar per `docker inspect`, in Prozess-Env und Crash-Dumps);
+    `.env`/`.env_local` liegen lokal mit Modus 0644.
+  - Ziel: Secrets per Datei-Mount/Docker Secret beziehen, `.env` nur mit 0600.
+  - Akzeptanz: Passwörter erscheinen nicht mehr in `docker inspect`; Startpfad dokumentiert.
+
+- [ ] S4 OAuth-State zufällig erzeugen
+  - Kontext: `get_login_flow()` und `get_path_token()` verwenden den festen
+    State `ea5aa2860f894a9287a4819dd5ada85c`; CSRF-Schutz ist damit wirkungslos.
+  - Ziel: State pro Login zufällig (`os.urandom`) erzeugen und im Callback prüfen.
+  - Akzeptanz: State ist pro Versuch eindeutig; bestehende State-Prüfung greift unverändert.
+
+- [ ] S5 Timeouts für alle HTTP-Requests setzen
+  - Kontext: alle `requests.get/post` in `src/auth.py` und `src/Polestar_2_MQTT.py`
+    laufen ohne `timeout`; ein hängender Endpunkt blockiert den Zyklus unbegrenzt.
+  - Ziel: Connect-/Read-Timeout (z. B. 10 s/30 s) zentral konfigurieren.
+  - Akzeptanz: kein Request ohne Timeout; Timeout-Fehler landen im bestehenden Fehlerpfad.
+
+- [ ] S6 Diagnose-Topics datensparsam halten
+  - Kontext: `publish_error_and_raise()` publiziert Meldung und Exception-Text retained
+    auf `container/last_error`/`last_exception`; zusätzlich werden komplette
+    API-Antworten inkl. VIN retained unter `MQTT_BASE_TOPIC` verteilt.
+  - Ziel: Fehlertexte ohne sensible Anteile, VIN-/Fahrzeugdaten nur wo nötig.
+  - Akzeptanz: Diagnose-Topics enthalten keine Tokens/Response-Bodies; Topic-Layout bleibt kompatibel.
+
+### Mittel
+
+- [ ] S7 Redirect-Ziel exakt validieren
+  - Kontext: `_follow_redirects()` prüft den Callback per
+    `next_url.startswith(self.redirect_uri)`; `…/sign-in-callback@fremdhost` würde passen.
+  - Ziel: Vergleich über Schema + Host + Pfad (`urllib.parse`), keine Präfix-Prüfung.
+  - Akzeptanz: manipulierte Redirect-Ziele führen zu `AuthError`; Testfall vorhanden.
+
+- [ ] S8 Code-Laden aus dem Mount `/local-files` absichern
+  - Kontext: `/local-files/graphql_queries.py` wird als Python-Modul importiert; das
+    Volume ist im Compose-Beispiel beschreibbar gemountet (RCE-Vektor bei Manipulation).
+  - Ziel: Mount `:ro`, Laden nur aus vertrauenswürdigem Pfad, Fehlerfall klar loggen.
+  - Akzeptanz: Compose-Beispiel nutzt Read-only-Mount; Doku weist auf das Risiko hin.
+
+- [ ] S9 Build-Supply-Chain härten
+  - Kontext: `Dockerfile` nutzt `python:3-slim` ohne Digest, `apt upgrade` und
+    `pip install` ohne Versionen/Hashes; `src/requirements.txt` ist ungepinnt, Dependabot
+    deckt nur Actions und Docker ab, `pip-audit` läuft nicht in der CI.
+  - Ziel: reproduzierbarer Build, gepinnte Abhängigkeiten, automatisierte CVE-Prüfung.
+  - Akzeptanz: Base-Image per Digest, `requirements.txt` mit Versionen, Dependabot für
+    `pip`, `pip-audit` als CI-Schritt und in `run_tests.sh`.
+
+- [ ] S10 `.dockerignore` einführen
+  - Kontext: ohne `.dockerignore` wandert der komplette Repo-Kontext (inkl. `.env`,
+    `.venv`, Laufzeitdaten) an Builder und CI-Cache.
+  - Ziel: Build-Kontext auf `src/` und Nötiges reduzieren.
+  - Akzeptanz: `.dockerignore` schließt `.env*`, `.venv`, `local-files`, `.git` aus.
+
+- [ ] S11 CI-Workflows härten
+  - Kontext: Actions sind per Major-Tag statt Commit-SHA gepinnt;
+    `linter.yml` nutzt ein `LINTER_TOKEN`-Secret in einem PR-getriggerten Workflow;
+    `keep-github-actions-alive.yml` fordert `pull-requests: write` ohne Bedarf;
+    `docker-image.yml` pusht Images für Pushes auf beliebige Branches.
+  - Ziel: SHA-Pinning, `github.token` mit minimalen Rechten, Push nur für `main`/Tags.
+  - Akzeptanz: Workflows nutzen gepinnte SHAs und minimale `permissions`; PRs aus Branches
+    erhalten keinen Zugriff auf langlebige Secrets.
+
+### Niedrig / Hygiene
+
+- [x] S12 Laufzeitdaten aus Git heraushalten
+  - Kontext: `local-files/mqtt_topic_state.json*` und `local-files/.inventory-container-check/`
+    sind untracked und waren nicht in `.gitignore`; sie enthalten das Topic-Inventar (inkl. VIN-Pfade).
+  - Ziel: Laufzeitdateien ignorieren, keine Fahrzeugdaten versehentlich committen.
+  - Akzeptanz: `.gitignore` deckt diese Pfade ab; `git status` bleibt sauber.
+  - Erledigt 2026-12-10: Regeln aus dem `DataPortalAPI`-Branch übernommen
+    (`mqtt_topic_state.json`, `.lock`, `.inventory-container-check/`).
+
+- [ ] S13 Lokale Skript-Hygiene
+  - Kontext: `run_local.sh` liest `.env` per `source` (Shell-Ausführung) ein; die Dateien
+    liegen mit 0644 vor.
+  - Ziel: ENV-Datei ohne Shell-Auswertung parsen (nur `KEY=VALUE`), Rechte 0600 empfehlen.
+  - Akzeptanz: Sonderzeichen in Passwörtern brechen den Start nicht; Doku weist auf 0600 hin.
+
+- [ ] S14 Container-Härtung im Compose-Beispiel
+  - Kontext: keine `read_only`-Rootfilesystem, keine `cap_drop`, keine Ressourcenlimits.
+  - Ziel: `read_only: true` (mit `/tmp` tmpfs), `cap_drop: [ALL]`, Speicher-/CPU-Limits.
+  - Akzeptanz: Container läuft mit gehärteter Konfiguration durch einen Polling-Zyklus.
+
+- [ ] S15 Broker-Anforderungen dokumentieren
+  - Kontext: `MQTT_USER`/`MQTT_PASSWORD` sind standardmäßig leer; anonyme Broker werden
+    ohne Warnung akzeptiert.
+  - Ziel: Betriebsempfehlung (Auth + ACL + TLS) in `doc/operations.md` ergänzen und beim
+    Start ohne MQTT-Auth einen Hinweis loggen.
+  - Akzeptanz: Doku enthält eine Security-Checkliste; Startwarnung bei anonymem Broker.
+
 ## Weitere Aufgaben
 
+- [ ] Login-Code vom alten PingFederate-Verfahren bereinigen
+  - Kontext: Der Keycloak-Login ist der neue Standard; `_extract_path_token()`,
+    `get_path_token()`, `perform_login()` und der PingFederate-Zweig in
+    `get_authorization_code()` existieren nur noch als Fallback.
+  - Ziel: Altcode entfernen, sobald Keycloak stabil läuft (ein Login-Weg statt zwei).
+  - Akzeptanz: Login läuft ausschließlich über den Keycloak-Flow, keine ungenutzten
+    PingFederate-Helfer mehr; Tests und Doku (`doc/architecture.md`) sind angepasst.
 - [ ] OpenWB-Topic vollständig per ENV konfigurierbar machen
 - [ ] Logging strukturieren
 - [ ] Weitere testbare Kernlogik aus `src/Polestar_2_MQTT.py` extrahieren
@@ -31,6 +156,10 @@
 
 ## Chronologischer Verlauf
 
+- [x] 2026-12-10: S1 umgesetzt – Tokens, Cookies, `code_verifier` und `path_token` werden nur noch als Längen-/SHA-256-Fingerabdruck geloggt; echte Login-/Token-Ausgabe gegengeprüft.
+- [x] 2026-12-10: Security-Scan (Code, Docker, CI) durchgeführt; Findings als Abschnitt „Priorität kritisch" in `TASKS.md` konsolidiert, alter Token-Logging-Task dort eingegliedert.
+- [x] 2026-12-10: Login-Flow um den neuen Keycloak-Login (`auth.polestar.com`) erweitert; Redirect-Kette, Cookie-Session und T&C-Seite werden abgearbeitet, der PingFederate-Flow bleibt Fallback. Login inklusive Token-Tausch real gegen die Polestar API verifiziert.
+- [x] 2026-12-10: `run_local.sh` ohne Argumente reparieren (leeres `APP_ARGS`-Array scheiterte unter `set -u` mit bash 3.2 auf macOS).
 - [x] 2026-04-20: Einstiegspunkt abgesichert und GraphQL-Payloads aus dem Hauptskript ausgelagert.
 - [x] 2026-04-21: Projektbasis für Agenten und Doku eingeführt.
 - [x] 2026-04-21: Lokale GraphQL-Overrides für Container-Betrieb eingeführt.
