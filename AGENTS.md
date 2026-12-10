@@ -19,6 +19,9 @@ Dieses Repository betreibt einen Docker-basierten Gateway zwischen der Polestar 
 ## Task-Tracking
 - Projektaufgaben und Status werden in `TASKS.md` gepflegt: siehe [TASKS.md](TASKS.md).
 
+## Agenten-Wissen
+- Erkenntnisse und Konventionen zu GitHub-Workflows (Trigger, Permissions, Registry-Cleanup, Keepalive, Diagnose): siehe [agents/github-workflows.md](agents/github-workflows.md).
+
 ## Arbeitsrichtlinien für Mitwirkende
 - Kleine, nachvollziehbare Änderungen mit klarer Commit-Beschreibung.
 - Keine Credentials, Tokens oder VINs in Code, Logs oder Commits.

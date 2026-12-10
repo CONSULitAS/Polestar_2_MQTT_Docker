@@ -99,13 +99,17 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
   - Akzeptanz: `.dockerignore` schließt `.env*`, `.venv`, `local-files`, `.git` aus.
 
 - [ ] S11 CI-Workflows härten
-  - Kontext: Actions sind per Major-Tag statt Commit-SHA gepinnt;
-    `linter.yml` nutzt ein `LINTER_TOKEN`-Secret in einem PR-getriggerten Workflow;
-    `keep-github-actions-alive.yml` fordert `pull-requests: write` ohne Bedarf;
-    `docker-image.yml` pusht Images für Pushes auf beliebige Branches.
-  - Ziel: SHA-Pinning, `github.token` mit minimalen Rechten, Push nur für `main`/Tags.
+  - Kontext: Actions sind per Major-Tag statt Commit-SHA gepinnt; `linter.yml`
+    nutzt ein `LINTER_TOKEN`-Secret in einem PR-getriggerten Workflow.
+  - Erledigt 2026-12-10: Push-Trigger in `docker-publish.yml` auf `main`
+    begrenzt, Keepalive auf `contents: write` reduziert (30-Tage-Schwelle),
+    Docker-Hub-Credential vereinheitlicht, Cleanup-Workflow auf
+    Least-Privilege und Owner-unabhängige Endpunkte umgestellt.
+  - Ziel: SHA-Pinning; `github.token` statt PAT im Linter; ungenutzte Secrets
+    (`LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`) entfernen.
   - Akzeptanz: Workflows nutzen gepinnte SHAs und minimale `permissions`; PRs aus Branches
     erhalten keinen Zugriff auf langlebige Secrets.
+  - Vorgehen und Erkenntnisse: siehe [agents/github-workflows.md](agents/github-workflows.md).
 
 ### Niedrig / Hygiene
 
