@@ -101,8 +101,9 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
 - [ ] S11 CI-Workflows härten
   - Kontext: Actions sind per Major-Tag statt Commit-SHA gepinnt; `linter.yml`
     nutzt ein `LINTER_TOKEN`-Secret in einem PR-getriggerten Workflow.
-  - Erledigt 2026-12-10: Push-Trigger in `docker-publish.yml` auf `main`
-    begrenzt, Keepalive auf `contents: write` reduziert (30-Tage-Schwelle),
+  - Erledigt 2026-12-10: Push-Trigger in `docker-publish.yml` auf `main` und
+    `v*.*.*`-Tags begrenzt (Tags mit `type=ref,event=tag`), Keepalive auf
+    `contents: write` reduziert (30-Tage-Schwelle),
     Docker-Hub-Credential vereinheitlicht, Cleanup-Workflow auf
     Least-Privilege und Owner-unabhängige Endpunkte umgestellt.
   - Ziel: SHA-Pinning; `github.token` statt PAT im Linter; ungenutzte Secrets
@@ -146,20 +147,26 @@ Erledigt am 2026-12-10: Keepalive-Permissions/Schwelle, Publish-Trigger und
 `BASE_IMAGE`, ein Docker-Hub-Credential, Cleanup für GHCR und Docker Hub,
 Dependabot mit `pip`/Gruppen/`ignore`.
 
-- [ ] W1 `linter.yml` härten
-  - Kontext: nutzt ein `LINTER_TOKEN`-PAT in einem PR-getriggerten Workflow,
-    `DEFAULT_BRANCH: ${{ github.base_ref }}` zeigt auf den PR-Zielbranch statt
-    auf `main`, läuft nur bei PRs (main wird nie gelintet), kein Timeout.
+- [x] W1 `linter.yml` härten
+  - Kontext: nutzte ein `LINTER_TOKEN`-PAT in einem PR-getriggerten Workflow,
+    `DEFAULT_BRANCH: ${{ github.base_ref }}` zeigte auf den PR-Zielbranch statt
+    auf `main`, lief nur bei PRs (main wurde nie gelintet), kein Timeout.
   - Ziel: `${{ github.token }}`, `DEFAULT_BRANCH: main`, Push-Trigger auf `main`,
     `timeout-minutes`, `workflow_dispatch` zum Testen.
   - Akzeptanz: Lint-Lauf ohne PAT erfolgreich; `LINTER_TOKEN` löschbar.
+  - Erledigt 2026-12-10: Lauf 48645717835 grün. Zusätzlich nötig: `docker-publish.yml`
+    hatte keine Top-Level-Permissions (Checkov CKV2_GHA_1) – jetzt `contents: read`.
+    `MARKDOWN_PRETTIER`, `NATURAL_LANGUAGE` und `JSCPD` deaktiviert (formatierten
+    die deutsche Doku um bzw. meldeten generiertes Node-RED-JSON).
 
-- [ ] W2 `python-tests.yml` erweitern
-  - Kontext: CI prüft nur `pytest`; `ruff.toml` und `pip-audit` werden nur lokal
+- [x] W2 `python-tests.yml` erweitern
+  - Kontext: CI prüfte nur `pytest`; `ruff.toml` und `pip-audit` wurden nur lokal
     (`run_tests.sh`) genutzt.
   - Ziel: Ruff- und pip-audit-Schritt, `timeout-minutes`, pip-Cache; optional
     Matrix 3.9/3.12 (ruff `target-version = py39`).
   - Akzeptanz: PR-Lauf zeigt Lint- und Audit-Ergebnis; Lint-Fehler machen den Job rot.
+  - Erledigt 2026-12-10: Lauf 48645260025 mit Ruff („All checks passed") und
+    pip-audit („No known vulnerabilities found"). Matrix weiterhin offen.
 
 - [ ] W3 `keep-github-actions-alive.yml` nachschärfen
   - Kontext: kein Timeout, keine sprechende Commit-Nachricht, kein `concurrency`.
@@ -179,12 +186,15 @@ Dependabot mit `pip`/Gruppen/`ignore`.
     Kommentare entfernen.
   - Akzeptanz: Build bleibt erfolgreich und wird schneller; Attestation sichtbar.
 
-- [ ] W6 Repo-/Secret-Hygiene
+- [x] W6 Repo-/Secret-Hygiene
   - Kontext: ungenutzte Secrets `LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`;
     kein `SECURITY.md` für das öffentliche Repo.
   - Ziel: Secrets löschen, `SECURITY.md` mit Meldeweg anlegen; optional
     `dependency-review-action` für PRs.
   - Akzeptanz: `gh secret list` zeigt nur noch benötigte Einträge.
+  - Erledigt 2026-12-10: die drei Secrets sind gelöscht, es bleiben
+    `DOCKERHUB_USERNAME` und `DOCKERHUB_TOKEN`. `SECURITY.md` und
+    Dependency-Review stehen noch aus.
 
 ## Weitere Aufgaben
 
@@ -207,6 +217,7 @@ Dependabot mit `pip`/Gruppen/`ignore`.
 
 ## Chronologischer Verlauf
 
+- [x] 2026-12-10: W1/W2/W6 (Teil) erledigt – Linter ohne PAT mit fixiertem `DEFAULT_BRANCH`, Python-CI mit Ruff und pip-audit, ungenutzte Secrets entfernt. Linter lief zuvor dauerhaft rot (Checkov-Befund, Markdown-Prettier, Natural Language, JSCPD).
 - [x] 2026-12-10: S1 umgesetzt – Tokens, Cookies, `code_verifier` und `path_token` werden nur noch als Längen-/SHA-256-Fingerabdruck geloggt; echte Login-/Token-Ausgabe gegengeprüft.
 - [x] 2026-12-10: Security-Scan (Code, Docker, CI) durchgeführt; Findings als Abschnitt „Priorität kritisch" in `TASKS.md` konsolidiert, alter Token-Logging-Task dort eingegliedert.
 - [x] 2026-12-10: Login-Flow um den neuen Keycloak-Login (`auth.polestar.com`) erweitert; Redirect-Kette, Cookie-Session und T&C-Seite werden abgearbeitet, der PingFederate-Flow bleibt Fallback. Login inklusive Token-Tausch real gegen die Polestar API verifiziert.
