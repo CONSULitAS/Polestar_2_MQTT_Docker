@@ -118,6 +118,21 @@ erneut debuggt werden müssen.
 - **Grenze:** Dependabot aktualisiert Actions nur auf Tags, **nicht auf
   Commit-SHAs** – SHA-Pinning bleibt manuelle Arbeit (oder Renovate).
 
+## Dependency-Review und SECURITY.md
+
+- `actions/dependency-review-action` läuft nur bei `pull_request` und braucht in
+  öffentlichen Repos kein GitHub-Advanced-Security-Upgrade.
+- **Least Privilege:** `contents: read` genügt, solange der Workflow nicht
+  kommentiert (`comment-summary-in-pr: never`). Bei Fork-PRs ist der
+  `GITHUB_TOKEN` read-only – `pull-requests: write` würde dort nichts bewirken
+  (gleiche Lehre wie W7). Ergebnisse stehen im Job-Log und in der Step-Summary.
+- **Schwelle `fail-on-severity: high`:** niedrigere Schwellen machen PRs rot,
+  ohne dass akut gehandelt werden muss.
+- Der Meldeweg für Sicherheitslücken steht in `SECURITY.md` (GitHub Private
+  Vulnerability Reporting über den Security-Tab, keine öffentlichen Issues).
+- Dependabot pflegt auch die neue Workflow-Datei (Ökosystem `github-actions`),
+  allerdings nur auf Tags – SHA-Pinning bleibt S11.
+
 ## Diagnose
 
 ```bash
