@@ -168,23 +168,29 @@ Dependabot mit `pip`/Gruppen/`ignore`.
   - Erledigt 2026-12-10: Lauf 48645260025 mit Ruff („All checks passed") und
     pip-audit („No known vulnerabilities found"). Matrix weiterhin offen.
 
-- [ ] W3 `keep-github-actions-alive.yml` nachschärfen
+- [x] W3 `keep-github-actions-alive.yml` nachschärfen
   - Kontext: kein Timeout, keine sprechende Commit-Nachricht, kein `concurrency`.
   - Ziel: `timeout-minutes: 10`, `COMMIT_MESSAGE: "chore: keepalive"`, `concurrency`.
   - Akzeptanz: Keepalive-Commits sind in der Historie eindeutig erkennbar.
+  - Erledigt 2026-12-10: Lauf 48647049808 grün („Last commit is '0' days ago →
+    nothing to do"); Commit-Nachricht greift beim nächsten echten Keepalive.
 
-- [ ] W4 `docker-cleanup.yml` absichern
+- [x] W4 `docker-cleanup.yml` absichern
   - Kontext: kein `concurrency`; ein paralleler manueller Lauf berechnet dieselben
-    Kandidaten und scheitert am zweiten DELETE mit 404. Ergebnisse stehen nur im Log.
+    Kandidaten und scheitert am zweiten DELETE mit 404. Ergebnisse standen nur im Log.
   - Ziel: `concurrency`-Gruppe und `$GITHUB_STEP_SUMMARY` mit Zählern.
   - Akzeptanz: Paralleler Lauf kann nicht doppelt löschen; Summary zeigt Bilanz.
+  - Erledigt 2026-12-10: Lauf 48647042999 grün (212 GHCR-Versionen, 2 geschützt,
+    0 gelöscht; 6 Docker-Hub-Tags), Summary enthält beide Registries.
 
-- [ ] W5 `docker-publish.yml` ergänzen
+- [x] W5 `docker-publish.yml` ergänzen
   - Kontext: kein Herkunftsnachweis, kein Build-Cache; Cosign-/`docker_meta`-Blöcke
-    sind auskommentierter Ballast.
+    waren auskommentierter Ballast.
   - Ziel: `provenance: true`, `sbom: true`, `cache-from/to: type=gha`, tote
     Kommentare entfernen.
   - Akzeptanz: Build bleibt erfolgreich und wird schneller; Attestation sichtbar.
+  - Erledigt 2026-12-10: Lauf 48647034973 grün; Log zeigt `--attest type=provenance`
+    und `type=sbom` sowie `importing cache manifest from gha:…`.
 
 - [x] W6 Repo-/Secret-Hygiene
   - Kontext: ungenutzte Secrets `LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`;
