@@ -1,0 +1,32 @@
+---
+name: Dependency Review
+
+# Prueft bei Pull Requests, ob neue oder geaenderte Abhaengigkeiten bekannte
+# Schwachstellen mit hohem Schweregrad einbringen (W6).
+on:
+  pull_request:
+    branches: [master, main]
+    types: [opened, synchronize, reopened]
+
+# Least Privilege: kein Schreibzugriff, der Workflow kommentiert nicht.
+# Bei Fork-PRs ist der GITHUB_TOKEN ohnehin read-only (vgl. W7).
+permissions:
+  contents: read
+
+jobs:
+  dependency-review:
+    name: Review dependency changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Dependency review
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          # Kein PR-Kommentar: Ergebnisse stehen im Job-Log und in der
+          # Step-Summary, damit Fork-PRs ohne Schreibrechte gleich behandelt werden.
+          comment-summary-in-pr: never
