@@ -10,9 +10,7 @@ on:
     - cron: "5 4 * * 0" # At 04:05 on Sunday
   push:
     branches:
-      - "**"
-    tags:
-      - "v*.*.*"
+      - main
   pull_request:
     branches:
       - "main"
@@ -26,8 +24,10 @@ concurrency:
 env:
   REGISTRY_GITHUB: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
+  # arm/v6 is served from the arm/v5 base image (python:3-slim has no official
+  # arm/v6 build), so Raspberry Pi 1/Zero stay supported on purpose.
   BUILD_PLATFORMS: "linux/amd64,linux/arm64,linux/arm/v6,linux/arm/v7"
-  BASE_IMAGE: "library/alpine:latest"
+  BASE_IMAGE: "python:3-slim"
 
 jobs:
   check-pre-condition:
@@ -42,13 +42,13 @@ jobs:
       condition_met: ${{ steps.set_output.outputs.run_jobs }}
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - id: string_lower_case
-        uses: Entepotenz/change-string-case-action-min-dependencies@v1
-        with:
-          string: ${{ env.IMAGE_NAME }}
+      - name: Determine lowercase image name
+        id: string_lower_case
+        env:
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
+        run: |
+          lowercase="$(printf '%s' "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')"
+          echo "lowercase=${lowercase}" >> "$GITHUB_OUTPUT"
 
       - name: Docker Image Update Checker
         id: baseupdatecheck
@@ -145,7 +145,7 @@ jobs:
         uses: peter-evans/dockerhub-description@v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.IMAGE_NAME }}
           readme-filepath: ./README.md
 
