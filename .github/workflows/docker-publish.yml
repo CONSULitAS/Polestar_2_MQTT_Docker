@@ -147,6 +147,12 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Herkunftsnachweis und SBOM fuer die veroeffentlichten Images
+          provenance: true
+          sbom: true
+          # Buildx-Cache im GitHub-Actions-Cache, spart bei vier Plattformen Zeit
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
       - name: Docker Hub Description
         if: github.event_name != 'pull_request'
@@ -156,27 +162,3 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: ${{ env.IMAGE_NAME }}
           readme-filepath: ./README.md
-
-      # - name: Extract metadata (tags, labels) for Docker
-      #   id: docker_meta
-      #   uses: docker/metadata-action@v6
-      #   with:
-      #     images: ${{ env.REGISTRY_GITHUB }}/${{ env.IMAGE_NAME }}
-      #     tags: |
-      #       type=sha,format=long
-
-      # https://docs.github.com/en/actions/security-guides/security-hardening-for-github-actions#using-an-intermediate-environment-variable
-      # - name: Sign image with a key
-      #   run: |
-      #     cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${TAGS}@${DIGEST}"
-      #   env:
-      #     TAGS: ${{ steps.docker_meta.outputs.tags }}
-      #     COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
-      #     COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
-      #     DIGEST: ${{ steps.build-and-push.outputs.digest }}
-
-      # - name: Sign the images with GitHub OIDC Token
-      #   env:
-      #     DIGEST: ${{ steps.build-and-push.outputs.digest }}
-      #     TAGS: ${{ steps.docker_meta.outputs.tags }}
-      #   run: cosign sign --yes "${TAGS}@${DIGEST}"
