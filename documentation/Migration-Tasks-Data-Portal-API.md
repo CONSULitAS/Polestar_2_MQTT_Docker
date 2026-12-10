@@ -724,6 +724,58 @@ Es wurde kein Container gebaut oder gestartet.
 **Priorität:** Hoch  
 **Abhängigkeiten:** M5, M6
 
+### Vorbereiteter nächster Schritt: HTTP-Retries vor dem Dauerbetrieb absichern
+
+2026-10-10: Auf Basis `644ead8` vorbereitet, noch nicht implementiert. Der nächste
+begrenzte Umsetzungsschritt bearbeitet die beiden bereits unten erfassten M5-QS-
+Ergänzungen zu `401` und `502`. Er ist eine Voraussetzung für den späteren
+Dauerbetrieb; die übrigen offenen M6-/M7-Aufgaben bleiben separat bestehen.
+
+**Befund:** `DataPortalClient._authorized_get()` verwendet `token_refreshed` sowohl
+für den nächsten erzwungenen Token-Neubezug als auch als Verbrauchsmarker des
+Auth-Retry. Transport-/Server-Retries setzen diesen Wert zurück. Dadurch kann die
+Folge `401 → 503 → 401` einen zweiten erzwungenen Token-Neubezug auslösen.
+`TRANSIENT_HTTP_STATUS_CODES` enthält derzeit `429`, `500`, `503`, aber kein `502`.
+
+**Umsetzungsumfang:**
+
+- Den pro fachlichem Request verbrauchten Auth-Retry getrennt von der einmaligen
+  Anforderung eines neuen Tokens führen. Transport-/Serverfehler setzen das
+  Auth-Retry-Budget nicht zurück; das erneuerte Token wird anschließend normal
+  aus dem TokenProvider verwendet.
+- `502` in den bestehenden temporären Retry-Pfad aufnehmen, einschließlich
+  Backoff/Jitter und `Retry-After`. Nach erschöpftem Budget einen bestehenden,
+  passenden redigierten Serverfehlertyp verwenden und testen.
+- Das Request-Budget dokumentieren: ein Erstversuch, höchstens ein zusätzlicher
+  Versuch nach `401` und höchstens `max_transient_retries` temporäre Wiederholungen.
+  Dies ist eine Versuchszahl, noch keine Shutdown-/Gesamtlaufzeitgarantie.
+- Betroffene Dateien: `src/polestar_mqtt/polestar_api.py`,
+  `tests/unit/test_data_portal_client.py` und API-/Betriebsdokumentation.
+  Der bestehende Einmallauf bleibt der ausführbare Startweg.
+
+**Abnahmefälle:**
+
+- `401 → 503 → 401` und `401 → Transportfehler → 401`: Abbruch beim zweiten `401`,
+  genau ein erzwungener Token-Neubezug; kein weiterer fachlicher Request.
+- `401 → 503 → 200` und `503 → 401 → 200`: Erfolg, genau ein erzwungener
+  Token-Neubezug; Transportbudget und Token-Wiederverwendung bleiben korrekt.
+- `502 → 200`: erfolgreicher Retry mit dem vorgesehenen Backoff;
+  wiederholtes `502`: deterministischer Abbruch nach dem konfigurierten Budget.
+- Bestehende Nicht-Retry-Fälle und Redigierung bleiben erhalten. Unit-Tests
+  verwenden gemockte Antworten und Wartefunktionen, ohne echte Wartezeiten.
+- `./run_tests.sh` einschließlich Ruff ausführen; der darin enthaltene erfolgreiche
+  lokale API-/MQTT-Einmallauf genügt als Live-Abnahme. Kein zusätzlicher Container-
+  Build für diese reine API-Änderung. Danach die beiden konkreten QS-Checkboxen
+  schließen und den Nachweis ergänzen.
+
+**Anschließender Schritt:** Ressourcenlebensdauer für mehrere Polling-Zyklen
+vorbereiten: HTTP-Session, TokenProvider, DataPortalClient, MQTT-Verbindung,
+Inventarsperre und Credential-Monitor über Zyklen erhalten. Dabei das bisher
+prozessweit ausgeschlossene NoData-Verhalten ausdrücklich entscheiden, damit
+übersprungene Endpunkte später kontrolliert erneut geprüft werden können.
+
+### Offene Umsetzung und Abnahme
+
 - [ ] Startreihenfolge festlegen: Konfiguration, MQTT, Credential-Status, Token, VIN-Prüfung, Polling.
 - [ ] Vorhandenen Betriebsstatus und LWT in den Dauerlauf integrieren; Credential-Prüfung mindestens täglich ausführen und Status vor API-Abrufen verfügbar machen.
 - [ ] Die vorhandene endpunktbezogene Diagnose aus dem Einmallauf in das dauerhafte Polling einbinden und über mehrere Zyklen testen; übersprungene NoData-Endpunkte behalten ihren Diagnosezeitstempel, ein späterer Erfolg setzt den Zustand auf `OK`.

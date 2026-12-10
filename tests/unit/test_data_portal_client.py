@@ -414,6 +414,7 @@ def test_stops_after_one_token_refresh(
         (404, DataPortalNotFoundError),
         (429, DataPortalRateLimitError),
         (500, DataPortalServerError),
+        (502, DataPortalServerError),
         (503, DataPortalServiceUnavailableError),
     ],
 )
@@ -511,3 +512,75 @@ def test_http_error_identifies_endpoint_without_sensitive_path_values(
     ]
     assert VIN not in caplog.text
     assert "private-value" not in caplog.text
+
+
+
+@pytest.mark.parametrize("temporary", [
+    {"status_code": 503}, {"exc": requests.Timeout("synthetic timeout")},
+])
+# Ein temporärer Fehler setzt das bereits verbrauchte Auth-Retry-Budget nicht zurück.
+def test_mixed_failure_does_not_allow_second_auth_retry(requests_mock, temporary):
+    requests_mock.get(BATTERY_URL, [
+        {"status_code": 401}, temporary, {"status_code": 401},
+    ])
+    delays = []
+    client, provider = make_client(sleep=delays.append)
+    with pytest.raises(DataPortalAuthenticationError):
+        client.get_battery(VIN)
+    assert provider.force_refresh_calls == [False, True, False]
+    assert requests_mock.call_count == 3
+    assert len(delays) == 1
+
+
+@pytest.mark.parametrize("sequence,refreshes", [
+    ([401, 503], [False, True, False]),
+    ([503, 401], [False, False, True]),
+])
+# Gemischte Fehler können sich mit genau einem erzwungenen Token-Neubezug erholen.
+def test_mixed_failure_recovers_with_one_auth_retry(requests_mock, sequence, refreshes):
+    requests_mock.get(BATTERY_URL, [
+        *({"status_code": status} for status in sequence), {"json": battery_payload()},
+    ])
+    client, provider = make_client(sleep=lambda _: None)
+    assert client.get_battery(VIN) == battery_payload()
+    assert provider.force_refresh_calls == refreshes
+    assert requests_mock.call_count == 3
+
+
+# HTTP 502 berücksichtigt Retry-After und endet nach dem konfigurierten Retry-Budget.
+def test_bad_gateway_retry_budget_and_retry_after(requests_mock):
+    requests_mock.get(BATTERY_URL, status_code=502, headers={"Retry-After": "4"})
+    delays = []
+    client, provider = make_client(
+        max_transient_retries=2, sleep=delays.append,
+        random_uniform=lambda minimum, maximum: 0,
+    )
+    with pytest.raises(DataPortalServerError) as caught:
+        client.get_battery(VIN)
+    assert caught.value.status_code == 502
+    assert requests_mock.call_count == 3
+    assert delays == [4, 4]
+    assert provider.force_refresh_calls == [False, False, False]
+
+
+# Ein erfolgreicher Folgeabruf nach HTTP 502 liefert die gültige Antwort.
+def test_bad_gateway_recovers(requests_mock):
+    requests_mock.get(BATTERY_URL, [{"status_code": 502}, {"json": battery_payload()}])
+    delays = []
+    client, _ = make_client(sleep=delays.append, random_uniform=lambda low, high: high)
+    assert client.get_battery(VIN) == battery_payload()
+    assert requests_mock.call_count == 2
+    assert delays == [1.0]
+
+
+# Auth- und temporäre Wiederholungen teilen eine feste Obergrenze pro fachlichem Request.
+def test_combined_retry_budget_is_bounded(requests_mock):
+    requests_mock.get(BATTERY_URL, [
+        {"status_code": 503}, {"status_code": 401}, {"status_code": 502},
+        {"status_code": 503},
+    ])
+    client, provider = make_client(max_transient_retries=2, sleep=lambda _: None)
+    with pytest.raises(DataPortalServiceUnavailableError):
+        client.get_battery(VIN)
+    assert requests_mock.call_count == 4
+    assert provider.force_refresh_calls == [False, False, True, False]

@@ -25,7 +25,7 @@ DEFAULT_CONNECT_TIMEOUT_SECONDS = 10.0
 DEFAULT_READ_TIMEOUT_SECONDS = 30.0
 BATTERY_SCOPE = "pdp-telemetry/battery"
 TOKEN_EXPIRY_MARGIN_SECONDS = 60.0
-TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 503})
+TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503})
 DEFAULT_MAX_TRANSIENT_RETRIES = 3
 DEFAULT_INITIAL_BACKOFF_SECONDS = 1.0
 DEFAULT_MAX_BACKOFF_SECONDS = 30.0
@@ -504,17 +504,14 @@ class DataPortalClient:
         if path in self._excluded_paths:
             raise DataPortalEndpointExcludedError("Endpoint excluded for this run")
         transient_retries = 0
-        token_refreshed = False
+        auth_retry_used = False
+        refresh_next = False
 
         while True:
             try:
-                response = self._http_client.request(
-                    "GET",
-                    path,
-                    headers=self.authorization_headers(
-                        force_refresh=token_refreshed,
-                    ),
-                )
+                headers = self.authorization_headers(force_refresh=refresh_next)
+                refresh_next = False
+                response = self._http_client.request("GET", path, headers=headers)
             except requests.RequestException as error:
                 if transient_retries >= self._max_transient_retries:
                     raise DataPortalRequestError(
@@ -523,7 +520,6 @@ class DataPortalClient:
                     ) from error
                 self._sleep(self._backoff_seconds(transient_retries, None))
                 transient_retries += 1
-                token_refreshed = False
                 continue
 
             if response.status_code == 200:
@@ -536,8 +532,9 @@ class DataPortalClient:
             ):
                 self._excluded_paths.add(path)
                 self._raise_response_error(response, endpoint_name)
-            if response.status_code == 401 and not token_refreshed:
-                token_refreshed = True
+            if response.status_code == 401 and not auth_retry_used:
+                auth_retry_used = True
+                refresh_next = True
                 continue
             if (
                 response.status_code in TRANSIENT_HTTP_STATUS_CODES
@@ -545,7 +542,6 @@ class DataPortalClient:
             ):
                 self._sleep(self._backoff_seconds(transient_retries, response))
                 transient_retries += 1
-                token_refreshed = False
                 continue
             self._raise_response_error(response, endpoint_name)
 
@@ -600,6 +596,7 @@ class DataPortalClient:
             404: DataPortalNotFoundError,
             429: DataPortalRateLimitError,
             500: DataPortalServerError,
+            502: DataPortalServerError,
             503: DataPortalServiceUnavailableError,
         }
         error_type = error_types.get(status_code, DataPortalRequestError)

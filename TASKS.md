@@ -17,6 +17,14 @@ Die regulären Startwege verwenden vorerst den Data-Portal-Einmallauf.
 - [ ] Telemetrie-/Response-Validierung und strukturierte Diagnose weiter härten.
 - [ ] Container-/Release-Abnahme gemäß M8/M8A/M9 abschließen.
 
+## Nächster vorbereiteter Umsetzungsschritt
+
+2026-10-10: Vor dem Dauerbetrieb die HTTP-Retry-Grenzen absichern: höchstens ein
+erzwungener Token-Neubezug pro Request auch nach gemischten `401`-/Transportfehlern,
+sowie `502` als temporären Fehler behandeln. Befund, Umfang und Abnahmefälle stehen
+im [M7-Plan](documentation/Migration-Tasks-Data-Portal-API.md#vorbereiteter-nächster-schritt-http-retries-vor-dem-dauerbetrieb-absichern).
+Die Umsetzung ist offen; Planbasis ist Commit `644ead8`.
+
 ## Chronologischer Verlauf
 
 - [x] 2026-10-10: Betriebsstatus und Offline-LWT im Einmallauf umgesetzt: gültiger Battery-Abrufzeitpunkt, redigierte Fehlercodes und Exception-Typen sowie Credential-Status. Ruff und 414 Unit-Tests, vier MQTT-Integrationstests einschließlich LWT nach Prozessabbruch und lokaler API-/MQTT-Lauf mit 278 bestätigten Publishes erfolgreich. Dauerlauf-Integration separat offen.
