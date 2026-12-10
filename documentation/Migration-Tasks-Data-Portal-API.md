@@ -809,7 +809,7 @@ prozessweit ausgeschlossene NoData-Verhalten ausdrücklich entscheiden, damit
 - [ ] `Synology-howto.md` aktualisieren.
 - [ ] Lokale, ignorierte `docker-compose.yml` für den E2E-Test anpassen.
 - [ ] Docker-Image lokal bauen und automatisierte Tests darin ausführen.
-- [ ] Multi-Arch-Build im Workflow `.github/workflows/docker-image.yml` verifizieren.
+- [ ] Multi-Arch-Build im Workflow `.github/workflows/docker-publish.yml` verifizieren.
 - [ ] End-to-End-Test mit echten Credentials, MQTT und optional openWB zuerst über den normalen lokalen Start und danach über den regulären Container-Start durchführen; keinen Auth-/SoC-Sondereinstieg als Ersatz verwenden. `runonce` separat prüfen.
 - [ ] Im E2E-Test sowohl Betrieb ohne Mapping als auch die ausdrücklich aktivierte Beispiel-Zuordnung prüfen; dynamische Topics müssen in beiden Fällen erhalten bleiben.
 - [ ] Vor einem Produktionsrelease die Endpunkt-Klassifizierung aus M0 erneut prüfen und dokumentieren. Ein erfolgreicher Sandbox-Test allein ist kein Nachweis einer Produktionsfreigabe; einen weiter bestehenden Sandbox-Vorbehalt in den Release-Hinweisen ausweisen.

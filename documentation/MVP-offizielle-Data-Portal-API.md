@@ -87,7 +87,7 @@ Für die Container-Konfiguration gelten zwei getrennte Rollen:
 - `docker-compose.yml` ist durch `.gitignore` ausgeschlossen und darf lokale Credentials für den End-to-End-Test enthalten. Sie ist keine Projekt- oder Deployment-Vorlage.
 - `docker-compose_example.yml` ist die versionierte Vorlage für Anwender und Deployment. Nur diese Datei wird im Rahmen des Rewrites mit Platzhaltern und den neuen Variablen dokumentiert.
 
-Der versionierte Workflow `.github/workflows/docker-image.yml` baut und veröffentlicht das Image; er enthält keine lokale Laufzeitkonfiguration für den E2E-Test.
+Der versionierte Workflow `.github/workflows/docker-publish.yml` baut und veröffentlicht das Image; er enthält keine lokale Laufzeitkonfiguration für den E2E-Test.
 
 ### Ablaufdatum des Client Secrets
 
@@ -290,7 +290,7 @@ werden.
 - Die versionierte Deployment-Vorlage `docker-compose_example.yml` auf die neuen Credential-Variablen und sichere Platzhalter umstellen.
 - Das Ablaufdatum des Client Secrets in Deployment-Vorlage, README und Betriebsanleitung aufnehmen.
 - Die ignorierte lokale `docker-compose.yml` ausschließlich für den End-to-End-Test verwenden und nicht als auszuliefernde Konfiguration behandeln.
-- Den bestehenden Workflow `.github/workflows/docker-image.yml` für Build und Veröffentlichung des neuen Images verifizieren.
+- Den bestehenden Workflow `.github/workflows/docker-publish.yml` für Build und Veröffentlichung des neuen Images verifizieren.
 - README und Synology-Anleitung aktualisieren.
 - Gebündelte OpenAPI-Datei unter `api/` in das Image aufnehmen und den lokalen Override unter `local-files` dokumentieren.
 - Alten E-Mail-/Passwort-, PKCE-, Refresh-Token- und GraphQL-Code entfernen.
