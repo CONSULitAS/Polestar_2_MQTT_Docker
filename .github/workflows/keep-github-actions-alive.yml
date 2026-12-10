@@ -3,6 +3,10 @@ name: Keep workflows alive
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 # yamllint disable-line rule:truthy
 on:
   schedule:
@@ -13,6 +17,7 @@ jobs:
   keep-github-actions-alive:
     name: Cronjob based GitHub action
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Keep your GitHub Actions alive automatically
@@ -21,3 +26,4 @@ jobs:
           # GitHub disables scheduled workflows after 60 days without repository
           # activity; 30 days keeps a large buffer against missed or delayed runs.
           TIME_ELAPSED_THRESHOLD_IN_DAYS: "30"
+          COMMIT_MESSAGE: "chore: keepalive"

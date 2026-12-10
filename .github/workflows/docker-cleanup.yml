@@ -8,6 +8,12 @@ on:
 permissions:
   packages: write
 
+# Kein paralleler Lauf: zwei Jobs wuerden dieselben Kandidaten berechnen und
+# der zweite DELETE laeuft in einen 404.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 env:
   OWNER: ${{ github.repository_owner }}
   PACKAGE: polestar_2_mqtt_docker
@@ -38,7 +44,8 @@ jobs:
                 "/users/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
                 > /tmp/versions.json
 
-            echo "Versionen im Package: $(jq 'add | length' /tmp/versions.json)"
+            TOTAL="$(jq 'add | length' /tmp/versions.json)"
+            echo "Versionen im Package: ${TOTAL}"
 
             # Unix-Zeitstempel für die Altersgrenze berechnen.
             CUTOFF="$(
@@ -94,7 +101,8 @@ jobs:
                 | "  \(.id)  \(.created_at)  tags=[\((.metadata.container.tags // []) | join(", "))]"
             ' /tmp/versions.json
             
-            echo "Anzahl geschützt: $(wc -l < /tmp/protected-ids.txt | tr -d ' ')"
+            PROTECTED="$(wc -l < /tmp/protected-ids.txt | tr -d ' ')"
+            echo "Anzahl geschützt: ${PROTECTED}"
 
             # Löschkandidaten:
             # - älter als MAX_AGE_DAYS
@@ -114,7 +122,8 @@ jobs:
                 ' /tmp/versions.json \
                 > /tmp/delete-ids.txt
 
-            echo "Löschkandidaten: $(wc -l < /tmp/delete-ids.txt | tr -d ' ')"
+            CANDIDATES="$(wc -l < /tmp/delete-ids.txt | tr -d ' ')"
+            echo "Löschkandidaten: ${CANDIDATES}"
             echo "Gelöschte Versionen:"
             while read -r ID; do
                 [[ -n "${ID}" ]] || continue
@@ -135,6 +144,13 @@ jobs:
                     "/users/${OWNER}/packages/container/${PACKAGE}/versions/${ID}"
             done < /tmp/delete-ids.txt
             echo "Fertig."
+
+            {
+                echo "### GHCR: ${PACKAGE}"
+                echo "- Versionen im Package: ${TOTAL}"
+                echo "- geschützt (neueste je Tag): ${PROTECTED}"
+                echo "- gelöscht: ${CANDIDATES}"
+            } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Alte Docker-Hub-Tags löschen
         env:
@@ -167,7 +183,8 @@ jobs:
                 echo "${PAGE}" | jq -r '.results[] | "\(.name)\t\(.last_updated)"' >> /tmp/dh-tags.tsv
                 URL="$(echo "${PAGE}" | jq -r '.next // empty')"
             done
-            echo "Docker-Hub-Tags: $(wc -l < /tmp/dh-tags.tsv | tr -d ' ')"
+            TAGS_TOTAL="$(wc -l < /tmp/dh-tags.tsv | tr -d ' ')"
+            echo "Docker-Hub-Tags: ${TAGS_TOTAL}"
 
             # Kandidaten: aelter als MAX_AGE_DAYS, nicht explizit geschuetzt und
             # keine Versions-Tags (v1.2.3 o. ae.).
@@ -180,7 +197,8 @@ jobs:
                 echo "${NAME}" >> /tmp/dh-delete.txt
             done < /tmp/dh-tags.tsv
 
-            echo "Loeschkandidaten: $(wc -l < /tmp/dh-delete.txt | tr -d ' ')"
+            CANDIDATES="$(wc -l < /tmp/dh-delete.txt | tr -d ' ')"
+            echo "Loeschkandidaten: ${CANDIDATES}"
             while read -r NAME; do
                 [[ -n "${NAME}" ]] || continue
                 ENCODED="$(jq -rn --arg t "${NAME}" '$t | @uri')"
@@ -190,4 +208,10 @@ jobs:
                     "${BASE}/tags/${ENCODED}/"
             done < /tmp/dh-delete.txt
             echo "Docker Hub fertig."
+
+            {
+                echo "### Docker Hub: ${DOCKERHUB_USERNAME}/${PACKAGE}"
+                echo "- Tags im Repository: ${TAGS_TOTAL}"
+                echo "- gelöscht: ${CANDIDATES}"
+            } >> "$GITHUB_STEP_SUMMARY"
 # ***** EOF *****
