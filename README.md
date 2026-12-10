@@ -133,6 +133,15 @@ Current focus of the test suite:
 * GraphQL payload builders in `src/graphql_queries.py`
 * MQTT publishing helpers and API response parsing in `src/Polestar_2_MQTT.py`
 
+## Security
+
+* Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+* Pull requests are checked by a dependency review workflow; CI additionally runs
+  `pip-audit` against the runtime requirements.
+* The Docker build context is limited by [.dockerignore](.dockerignore): `.env*`,
+  `local-files`, `state`, virtual environments and caches never reach the image
+  or the CI cache.
+
 Discussions (in german ) here:
 https://polestar.fans/t/polestar-api-zu-mqtt-im-container/18589
 

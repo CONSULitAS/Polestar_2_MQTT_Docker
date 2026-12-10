@@ -85,31 +85,41 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
   - Akzeptanz: Compose-Beispiel nutzt Read-only-Mount; Doku weist auf das Risiko hin.
 
 - [ ] S9 Build-Supply-Chain härten
-  - Kontext: `Dockerfile` nutzt `python:3-slim` ohne Digest, `apt upgrade` und
-    `pip install` ohne Versionen/Hashes; `src/requirements.txt` ist ungepinnt, Dependabot
-    deckt nur Actions und Docker ab, `pip-audit` läuft nicht in der CI.
+  - Kontext: `Dockerfile` nutzt `python:3-slim` ohne Digest und `apt upgrade`;
+    `src/requirements.txt` ist ungepinnt. Ursprünglich fehlten außerdem Dependabot
+    für `pip` und `pip-audit` in der CI.
+  - Erledigt 2026-12-10: Dependabot für `pip` (`/src` und `/`) sowie `pip-audit`
+    in `python-tests.yml` (W2). Offen: Base-Image per Digest, gepinnte Versionen
+    in `src/requirements.txt`, `pip-audit` in `run_tests.sh`.
   - Ziel: reproduzierbarer Build, gepinnte Abhängigkeiten, automatisierte CVE-Prüfung.
-  - Akzeptanz: Base-Image per Digest, `requirements.txt` mit Versionen, Dependabot für
-    `pip`, `pip-audit` als CI-Schritt und in `run_tests.sh`.
+  - Akzeptanz: Base-Image per Digest, `requirements.txt` mit Versionen,
+    `pip-audit` als CI-Schritt **und** in `run_tests.sh`.
 
-- [ ] S10 `.dockerignore` einführen
+- [x] S10 `.dockerignore` einführen
   - Kontext: ohne `.dockerignore` wandert der komplette Repo-Kontext (inkl. `.env`,
     `.venv`, Laufzeitdaten) an Builder und CI-Cache.
   - Ziel: Build-Kontext auf `src/` und Nötiges reduzieren.
   - Akzeptanz: `.dockerignore` schließt `.env*`, `.venv`, `local-files`, `.git` aus.
+  - Erledigt 2026-12-10: `.dockerignore` ergänzt (Secrets, `.venv`, Caches,
+    `local-files`, `state`, Tests/Doku); der Dockerfile kopiert weiterhin nur `src/`.
+    Docker-Build konnte lokal nicht gegengeprüft werden, weil der Docker-Daemon
+    nicht lief.
 
 - [ ] S11 CI-Workflows härten
-  - Kontext: Actions sind per Major-Tag statt Commit-SHA gepinnt; `linter.yml`
-    nutzt ein `LINTER_TOKEN`-Secret in einem PR-getriggerten Workflow.
+  - Kontext: Actions sind per Major-Tag statt Commit-SHA gepinnt. Der ursprünglich
+    genutzte `LINTER_TOKEN`-PAT ist mit W1 entfallen.
   - Erledigt 2026-12-10: Push-Trigger in `docker-publish.yml` auf `main` und
     `v*.*.*`-Tags begrenzt (Tags mit `type=ref,event=tag`), Keepalive auf
     `contents: write` reduziert (30-Tage-Schwelle),
     Docker-Hub-Credential vereinheitlicht, Cleanup-Workflow auf
     Least-Privilege und Owner-unabhängige Endpunkte umgestellt.
-  - Ziel: SHA-Pinning; `github.token` statt PAT im Linter; ungenutzte Secrets
-    (`LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`) entfernen.
+  - Ziel: SHA-Pinning; ungenutzte Secrets (`LINTER_TOKEN`, `TOKEN`,
+    `DOCKERHUB_PASSWORD`) entfernen.
   - Akzeptanz: Workflows nutzen gepinnte SHAs und minimale `permissions`; PRs aus Branches
     erhalten keinen Zugriff auf langlebige Secrets.
+  - Offen: SHA-Pinning aller `uses:`-Einträge. Dependabot aktualisiert Actions nur
+    auf Tags, nicht auf SHAs – dafür ist Renovate oder manuelle Pflege nötig
+    (Entscheidung in [agents/github-workflows.md](agents/github-workflows.md) festhalten).
   - Vorgehen und Erkenntnisse: siehe [agents/github-workflows.md](agents/github-workflows.md).
 
 ### Niedrig / Hygiene
@@ -209,12 +219,14 @@ Dependabot mit `pip`/Gruppen/`ignore`.
 - [x] W6 Repo-/Secret-Hygiene
   - Kontext: ungenutzte Secrets `LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`;
     kein `SECURITY.md` für das öffentliche Repo.
-  - Ziel: Secrets löschen, `SECURITY.md` mit Meldeweg anlegen; optional
+  - Ziel: Secrets löschen, `SECURITY.md` mit Meldeweg anlegen;
     `dependency-review-action` für PRs.
-  - Akzeptanz: `gh secret list` zeigt nur noch benötigte Einträge.
+  - Akzeptanz: `gh secret list` zeigt nur noch benötigte Einträge; `SECURITY.md`
+    existiert; PRs werden auf hohe Schwachstellen in neuen Abhängigkeiten geprüft.
   - Erledigt 2026-12-10: die drei Secrets sind gelöscht, es bleiben
-    `DOCKERHUB_USERNAME` und `DOCKERHUB_TOKEN`. `SECURITY.md` und
-    Dependency-Review stehen noch aus.
+    `DOCKERHUB_USERNAME` und `DOCKERHUB_TOKEN`. `SECURITY.md` dokumentiert den
+    privaten Meldeweg; `dependency-review.yml` prüft PRs auf `high`-Findings
+    (ohne PR-Kommentar, damit Fork-PRs gleich behandelt werden).
 
 ## Weitere Aufgaben
 
@@ -237,6 +249,8 @@ Dependabot mit `pip`/Gruppen/`ignore`.
 
 ## Chronologischer Verlauf
 
+- [x] 2026-12-10: Doku nachgezogen – S9 und S11 als teil-erledigt präzisiert, W6 wieder geöffnet (SECURITY.md und Dependency-Review fehlten noch), Dependency-Review-Erkenntnisse in `agents/github-workflows.md` ergänzt.
+- [x] 2026-12-10: W6 abgeschlossen und S10 umgesetzt – `SECURITY.md` mit privatem Meldeweg, `dependency-review.yml` (fail-on-severity `high`, kein PR-Kommentar wegen Fork-Token), `.dockerignore` reduziert den Build-Kontext; README und Workflow-Doku aktualisiert.
 - [x] 2026-12-10: W1/W2/W6 (Teil) erledigt – Linter ohne PAT mit fixiertem `DEFAULT_BRANCH`, Python-CI mit Ruff und pip-audit, ungenutzte Secrets entfernt. Linter lief zuvor dauerhaft rot (Checkov-Befund, Markdown-Prettier, Natural Language, JSCPD).
 - [x] 2026-12-10: S1 umgesetzt – Tokens, Cookies, `code_verifier` und `path_token` werden nur noch als Längen-/SHA-256-Fingerabdruck geloggt; echte Login-/Token-Ausgabe gegengeprüft.
 - [x] 2026-12-10: Security-Scan (Code, Docker, CI) durchgeführt; Findings als Abschnitt „Priorität kritisch" in `TASKS.md` konsolidiert, alter Token-Logging-Task dort eingegliedert.
