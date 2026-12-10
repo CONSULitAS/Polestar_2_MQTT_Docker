@@ -22,6 +22,15 @@ class TokenError(Exception):
     """Raised when token exchange or refresh fails."""
 
 
+def _mask_secret(value):
+    # Log only a fingerprint: rotation stays visible, the value stays secret.
+    if not value:
+        return "NONE"
+    text = str(value)
+    fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+    return f"<{len(text)} chars, sha256:{fingerprint}>"
+
+
 class PolestarAuthClient:
     #####################################
     # setup
@@ -243,11 +252,11 @@ class PolestarAuthClient:
 
         path_token = self._extract_path_token(response.text)
 
-        print(f"  code_verifier  = {code_verifier}")
+        print(f"  code_verifier  = {_mask_secret(code_verifier)}")
         print(f"  code_challenge = {code_challenge}")
-        print(f"  cookies        = {cookies}")
-        print(f"  cookie         = {cookie}")
-        print(f"  path_token     = {path_token}")
+        print(f"  cookies        = {_mask_secret(cookies)}")
+        print(f"  cookie         = {_mask_secret(cookie)}")
+        print(f"  path_token     = {_mask_secret(path_token)}")
 
         return path_token, cookie, code_verifier
 
@@ -278,7 +287,7 @@ class PolestarAuthClient:
         uid = self._extract_query_param_from_location(location, "uid")
         code = self._extract_query_param_from_location(location, "code")
         print(f"  uid        = {uid if uid else 'NONE'}")
-        print(f"  code       = {code if code else 'NONE'}")
+        print(f"  code       = {_mask_secret(code)}")
 
         if code is None and uid:
             # Some responses first return uid and require a follow-up submit.
@@ -302,7 +311,7 @@ class PolestarAuthClient:
                 raise AuthError("perform_login(): follow-up redirect missing Location header")
 
             code = self._extract_query_param_from_location(follow_up_location, "code")
-            print(f"   code = {code}")
+            print(f"   code = {_mask_secret(code)}")
 
         if code is None:
             raise AuthError(
@@ -432,8 +441,8 @@ class PolestarAuthClient:
         expires_in = response_json["expires_in"]
         expiry_time = datetime.now() + timedelta(seconds=expires_in)
 
-        print("  access_token  = " + str(access_token)[0:39] + "...")
-        print(f"  refresh_token = {refresh_token}")
+        print(f"  access_token  = {_mask_secret(access_token)}")
+        print(f"  refresh_token = {_mask_secret(refresh_token)}")
         print(f"  expires_in    = {expires_in} (seconds)")
         print("  expiry_time   = " + expiry_time.isoformat())
 
@@ -474,8 +483,8 @@ class PolestarAuthClient:
         expires_in = response_json["expires_in"]
         expiry_time = datetime.now() + timedelta(seconds=expires_in)
 
-        print("  access_token  = " + str(access_token)[:39] + "...")
-        print(f"  refresh_token = {new_refresh_token}")
+        print(f"  access_token  = {_mask_secret(access_token)}")
+        print(f"  refresh_token = {_mask_secret(new_refresh_token)}")
         print(f"  expires_in    = {expires_in} seconds")
         print("  expiry_time   = " + expiry_time.isoformat())
 

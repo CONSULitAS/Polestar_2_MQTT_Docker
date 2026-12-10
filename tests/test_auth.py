@@ -354,3 +354,100 @@ def test_get_authorization_code_supports_keycloak_redirect_flow(
     assert post_calls[0][1].startswith("https://auth.polestar.com/realms/polestar/login-actions/authenticate")
     assert post_calls[0][3]["username"] == "user@example.com"
     assert post_calls[0][3]["password"] == "secret"
+
+
+#####################################
+# tests for secret masking in log output
+
+
+def test_mask_secret_hides_value_but_keeps_fingerprint():
+    masked = auth._mask_secret("super-secret-token")
+
+    assert "super-secret-token" not in masked
+    assert "18 chars" in masked
+    assert masked == auth._mask_secret("super-secret-token")
+    assert masked != auth._mask_secret("other-token")
+    assert auth._mask_secret(None) == "NONE"
+
+
+def test_get_api_token_does_not_log_secrets(auth_client, monkeypatch, make_response, capsys):
+    monkeypatch.setattr(
+        auth.requests,
+        "post",
+        lambda url, headers=None, data=None: make_response(
+            status_code=200,
+            json_data={
+                "access_token": "access-token-plain",
+                "refresh_token": "refresh-token-plain",
+                "expires_in": 300,
+            },
+        ),
+    )
+
+    auth_client.get_api_token("code-123", "verifier-123")
+
+    output = capsys.readouterr().out
+    assert "access-token-plain" not in output
+    assert "refresh-token-plain" not in output
+    assert "sha256:" in output
+
+
+def test_refresh_access_token_does_not_log_secrets(
+    auth_client, monkeypatch, make_response, capsys
+):
+    monkeypatch.setattr(
+        auth.requests,
+        "post",
+        lambda url, headers=None, data=None: make_response(
+            status_code=200,
+            json_data={
+                "access_token": "refreshed-access-plain",
+                "refresh_token": "rotated-refresh-plain",
+                "expires_in": 300,
+            },
+        ),
+    )
+
+    auth_client.refresh_access_token("old-refresh-plain")
+
+    output = capsys.readouterr().out
+    assert "refreshed-access-plain" not in output
+    assert "rotated-refresh-plain" not in output
+    assert "old-refresh-plain" not in output
+
+
+def test_login_flow_does_not_log_session_material(auth_client, monkeypatch, make_response, capsys):
+    monkeypatch.setattr(
+        auth_client,
+        "_generate_code_verifier_and_challenge",
+        lambda: ("verifier-plain", "challenge-plain"),
+    )
+    monkeypatch.setattr(
+        auth.requests,
+        "get",
+        lambda url, allow_redirects=False: make_response(
+            status_code=200,
+            headers={"Set-Cookie": "sessionid=cookie-plain; Path=/; HttpOnly"},
+            text="prefix action:/resume/path-token-plain/continue suffix",
+        ),
+    )
+    monkeypatch.setattr(
+        auth.requests,
+        "post",
+        lambda url, headers=None, data=None, allow_redirects=False: make_response(
+            status_code=302,
+            headers={
+                "Location": "https://www.polestar.com/sign-in-callback?code=auth-code-plain",
+                "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+            },
+        ),
+    )
+
+    path_token, cookie, _verifier = auth_client.get_path_token()
+    auth_client.perform_login("user@example.com", "secret", path_token, cookie)
+
+    output = capsys.readouterr().out
+    assert "verifier-plain" not in output
+    assert "cookie-plain" not in output
+    assert "path-token-plain" not in output
+    assert "auth-code-plain" not in output

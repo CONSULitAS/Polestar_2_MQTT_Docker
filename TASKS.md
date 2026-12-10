@@ -26,12 +26,14 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
 
 ### Kritisch
 
-- [ ] S1 Token- und Session-Logging entschärfen
-  - Kontext: `src/auth.py` schreibt vollständige Refresh-Tokens (Z. 436, 478),
-    Access-Token-Präfixe (Z. 435, 477), Session-Cookies (Z. 248, 249),
-    `code_verifier` (Z. 246) und `path_token` (Z. 250) ins Log.
+- [x] S1 Token- und Session-Logging entschärfen
+  - Kontext: `src/auth.py` schrieb vollständige Refresh-Tokens, Access-Token-Präfixe,
+    Session-Cookies, `code_verifier` und `path_token` ins Log.
   - Ziel: keine Secrets in Logs (AGENTS.md), nur gekürzte/maskierte Ausgabe.
   - Akzeptanz: Logs enthalten keine vollständigen Tokens/Cookies mehr; Login/Refresh unverändert.
+  - Erledigt 2026-12-10: `_mask_secret()` loggt Länge und SHA-256-Fingerabdruck
+    (`access_token = <1028 chars, sha256:26e1a4a0>`), damit Rotation sichtbar bleibt.
+    Tests decken Token-, Refresh- und Session-Material ab.
 
 - [ ] S2 MQTT-Kommunikation absichern (TLS)
   - Kontext: `src/Polestar_2_MQTT.py` verbindet Broker und OpenWB nur per Klartext
@@ -152,6 +154,7 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
 
 ## Chronologischer Verlauf
 
+- [x] 2026-12-10: S1 umgesetzt – Tokens, Cookies, `code_verifier` und `path_token` werden nur noch als Längen-/SHA-256-Fingerabdruck geloggt; echte Login-/Token-Ausgabe gegengeprüft.
 - [x] 2026-12-10: Security-Scan (Code, Docker, CI) durchgeführt; Findings als Abschnitt „Priorität kritisch" in `TASKS.md` konsolidiert, alter Token-Logging-Task dort eingegliedert.
 - [x] 2026-12-10: Login-Flow um den neuen Keycloak-Login (`auth.polestar.com`) erweitert; Redirect-Kette, Cookie-Session und T&C-Seite werden abgearbeitet, der PingFederate-Flow bleibt Fallback. Login inklusive Token-Tausch real gegen die Polestar API verifiziert.
 - [x] 2026-12-10: `run_local.sh` ohne Argumente reparieren (leeres `APP_ARGS`-Array scheiterte unter `set -u` mit bash 3.2 auf macOS).
