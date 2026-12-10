@@ -24,6 +24,13 @@
     vollständigen Refresh-Token (und Teile des Access-Tokens) im Klartext aus.
   - Ziel: nur gekürzte/maskierte Token-Ausgabe, gemäß AGENTS.md ("keine Tokens in Logs").
   - Akzeptanz: Logs enthalten keine vollständigen Tokens mehr; Login/Refresh bleiben unverändert.
+- [ ] Login-Code vom alten PingFederate-Verfahren bereinigen
+  - Kontext: Der Keycloak-Login ist der neue Standard; `_extract_path_token()`,
+    `get_path_token()`, `perform_login()` und der PingFederate-Zweig in
+    `get_authorization_code()` existieren nur noch als Fallback.
+  - Ziel: Altcode entfernen, sobald Keycloak stabil läuft (ein Login-Weg statt zwei).
+  - Akzeptanz: Login läuft ausschließlich über den Keycloak-Flow, keine ungenutzten
+    PingFederate-Helfer mehr; Tests und Doku (`doc/architecture.md`) sind angepasst.
 - [ ] OpenWB-Topic vollständig per ENV konfigurierbar machen
 - [ ] Logging strukturieren
 - [ ] Weitere testbare Kernlogik aus `src/Polestar_2_MQTT.py` extrahieren
