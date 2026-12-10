@@ -22,6 +22,13 @@ updates:
     labels: ["dependencies", "python"]
     commit-message:
       prefix: "deps"
+    # requirements-dev.txt bindet src/requirements.txt per "-r" ein; die
+    # Laufzeit-Pakete werden ausschliesslich ueber den /src-Eintrag gepflegt,
+    # sonst entstehen doppelte Pull Requests.
+    ignore:
+      - dependency-name: "requests"
+      - dependency-name: "paho-mqtt"
+      - dependency-name: "pytz"
     groups:
       python-dev:
         patterns: ["*"]
