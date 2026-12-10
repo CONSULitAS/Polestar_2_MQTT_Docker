@@ -29,6 +29,9 @@ Dieses Repository betreibt einen Docker-basierten Gateway zwischen der Polestar 
 - Blockierte Git-Schreibzugriffe über die vorgesehene Berechtigungsfreigabe lösen; nicht durch Dateisystemoperationen umgehen.
 - Zum Abschluss Arbeitsbaum und Index prüfen: `git diff --check`, `git diff --cached --check` und `git status --short`; Umbenennungen zusätzlich mit `git diff --cached --summary` kontrollieren.
 
+## Agenten-Wissen
+- Erkenntnisse und Konventionen zu GitHub-Workflows (Trigger, Permissions, Registry-Cleanup, Keepalive, Diagnose): siehe [agents/github-workflows.md](agents/github-workflows.md).
+
 ## Arbeitsrichtlinien für Mitwirkende
 - Kleine, nachvollziehbare Änderungen mit klarer Commit-Beschreibung.
 - Keine Credentials, Tokens oder VINs in Code, Logs oder Commits.
