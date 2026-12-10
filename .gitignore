@@ -162,3 +162,8 @@ cython_debug/
 docker-compose.yml
 .DS_Store
 local-files/graphql_queries.py
+
+# runtime state of the container/topic inventory (created by the DataPortalAPI code path)
+local-files/mqtt_topic_state.json
+local-files/mqtt_topic_state.json.lock
+local-files/.inventory-container-check/

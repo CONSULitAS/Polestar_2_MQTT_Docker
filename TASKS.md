@@ -109,11 +109,13 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
 
 ### Niedrig / Hygiene
 
-- [ ] S12 Laufzeitdaten aus Git heraushalten
+- [x] S12 Laufzeitdaten aus Git heraushalten
   - Kontext: `local-files/mqtt_topic_state.json*` und `local-files/.inventory-container-check/`
-    sind untracked und nicht in `.gitignore`; sie enthalten das Topic-Inventar (inkl. VIN-Pfade).
+    sind untracked und waren nicht in `.gitignore`; sie enthalten das Topic-Inventar (inkl. VIN-Pfade).
   - Ziel: Laufzeitdateien ignorieren, keine Fahrzeugdaten versehentlich committen.
   - Akzeptanz: `.gitignore` deckt diese Pfade ab; `git status` bleibt sauber.
+  - Erledigt 2026-12-10: Regeln aus dem `DataPortalAPI`-Branch übernommen
+    (`mqtt_topic_state.json`, `.lock`, `.inventory-container-check/`).
 
 - [ ] S13 Lokale Skript-Hygiene
   - Kontext: `run_local.sh` liest `.env` per `source` (Shell-Ausführung) ein; die Dateien
