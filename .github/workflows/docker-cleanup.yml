@@ -1,4 +1,4 @@
-name: Cleanup old GHCR images
+name: Cleanup old container images
 
 on:
   schedule:
@@ -12,6 +12,9 @@ env:
   OWNER: ${{ github.repository_owner }}
   PACKAGE: polestar_2_mqtt_docker
   MAX_AGE_DAYS: 90
+  # Docker Hub: Namen, die nie automatisch gelöscht werden (Versions-Tags
+  # wie v1.2.3 werden zusätzlich per Muster geschützt).
+  PROTECTED_TAGS: "latest main DataPortalAPI"
 
 jobs:
   cleanup:
@@ -132,4 +135,59 @@ jobs:
                     "/users/${OWNER}/packages/container/${PACKAGE}/versions/${ID}"
             done < /tmp/delete-ids.txt
             echo "Fertig."
+
+      - name: Alte Docker-Hub-Tags löschen
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+            set -euo pipefail
+
+            # Docker Hub verlangt fuer Schreibzugriffe ein JWT aus dem Login.
+            TOKEN="$(
+                curl -fsS -X POST "https://hub.docker.com/v2/users/login" \
+                    -H "Content-Type: application/json" \
+                    -d "$(jq -n --arg u "${DOCKERHUB_USERNAME}" --arg p "${DOCKERHUB_TOKEN}" \
+                        '{username: $u, password: $p}')" \
+                | jq -r '.token // empty'
+            )"
+            if [[ -z "${TOKEN}" ]]; then
+                echo "Docker-Hub-Login fehlgeschlagen" >&2
+                exit 1
+            fi
+
+            CUTOFF="$(date -u -d "${MAX_AGE_DAYS} days ago" '+%Y-%m-%dT%H:%M:%SZ')"
+            BASE="https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/${PACKAGE}"
+
+            # Tags paginiert einsammeln (Name + letzte Aktualisierung).
+            : > /tmp/dh-tags.tsv
+            URL="${BASE}/tags/?page_size=100"
+            while [[ -n "${URL}" && "${URL}" != "null" ]]; do
+                PAGE="$(curl -fsS -H "Authorization: JWT ${TOKEN}" "${URL}")"
+                echo "${PAGE}" | jq -r '.results[] | "\(.name)\t\(.last_updated)"' >> /tmp/dh-tags.tsv
+                URL="$(echo "${PAGE}" | jq -r '.next // empty')"
+            done
+            echo "Docker-Hub-Tags: $(wc -l < /tmp/dh-tags.tsv | tr -d ' ')"
+
+            # Kandidaten: aelter als MAX_AGE_DAYS, nicht explizit geschuetzt und
+            # keine Versions-Tags (v1.2.3 o. ae.).
+            : > /tmp/dh-delete.txt
+            while IFS=$'\t' read -r NAME UPDATED; do
+                [[ -n "${NAME}" ]] || continue
+                case " ${PROTECTED_TAGS} " in *" ${NAME} "*) continue ;; esac
+                [[ "${NAME}" =~ ^[vV][0-9] ]] && continue
+                [[ "${UPDATED%%.*}Z" < "${CUTOFF}" ]] || continue
+                echo "${NAME}" >> /tmp/dh-delete.txt
+            done < /tmp/dh-tags.tsv
+
+            echo "Loeschkandidaten: $(wc -l < /tmp/dh-delete.txt | tr -d ' ')"
+            while read -r NAME; do
+                [[ -n "${NAME}" ]] || continue
+                ENCODED="$(jq -rn --arg t "${NAME}" '$t | @uri')"
+                echo "  loesche Tag ${NAME}"
+                curl -fsS -X DELETE \
+                    -H "Authorization: JWT ${TOKEN}" \
+                    "${BASE}/tags/${ENCODED}/"
+            done < /tmp/dh-delete.txt
+            echo "Docker Hub fertig."
 # ***** EOF *****
