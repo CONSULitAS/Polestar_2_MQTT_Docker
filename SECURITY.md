@@ -21,7 +21,7 @@ Maintainer möglich.
 
 Hilfreich sind:
 
-- betroffene Datei bzw. Komponente (z. B. `src/auth.py`, `Dockerfile`,
+- betroffene Datei bzw. Komponente (z. B. `src/polestar_mqtt/`, `Dockerfile`,
   Workflow unter `.github/workflows/`),
 - Angriffsvektor und erwartete Auswirkung,
 - minimaler Reproduktionsfall ohne echte Zugangsdaten,
@@ -31,8 +31,9 @@ Hilfreich sind:
 
 Besonders relevant sind:
 
-- Umgang mit Tokens, Cookies und Zugangsdaten (Logs, Prozess-ENV, Image),
-- Login- und Redirect-Flow (`src/auth.py`),
+- Umgang mit Tokens und Zugangsdaten (Logs, Prozess-ENV, Image),
+- OAuth-Token-Beschaffung und API-Zugriff (`src/polestar_mqtt/polestar_api.py`,
+  `src/polestar_mqtt/config.py`),
 - MQTT- und OpenWB-Kommunikation,
 - Container- und Compose-Konfiguration,
 - CI-Workflows und Supply Chain (Actions, Base-Image, Abhängigkeiten).
