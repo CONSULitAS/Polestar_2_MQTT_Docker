@@ -6,16 +6,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
   packages: write
 
 env:
+  OWNER: ${{ github.repository_owner }}
   PACKAGE: polestar_2_mqtt_docker
   MAX_AGE_DAYS: 90
 
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Alte Package-Versionen löschen
@@ -31,8 +32,10 @@ jobs:
             gh api \
                 --paginate \
                 --slurp \
-                "/user/packages/container/${PACKAGE}/versions?per_page=100" \
+                "/users/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
                 > /tmp/versions.json
+
+            echo "Versionen im Package: $(jq 'add | length' /tmp/versions.json)"
 
             # Unix-Zeitstempel für die Altersgrenze berechnen.
             CUTOFF="$(
@@ -47,6 +50,8 @@ jobs:
             #
             # Für jeden vorhandenen Docker-Tag wird die neueste Package-Version
             # gesucht. Diese Version bleibt erhalten – unabhängig vom Alter.
+            # Tags aus Dependabot-Branchbuilds (`dependabot-*`) sind Wegwerfmarker
+            # und schützen ihre Version bewusst nicht.
             #
             # Eine Package-Version kann mehrere Tags besitzen. Deshalb werden
             # die IDs anschließend eindeutig zusammengeführt.
@@ -57,6 +62,7 @@ jobs:
                     | select(.metadata.container.tags | length > 0)
                     | . as $version
                     | $version.metadata.container.tags[]
+                    | select(startswith("dependabot-") | not)
                     | {
                         tag: .,
                         id: $version.id,
@@ -85,12 +91,13 @@ jobs:
                 | "  \(.id)  \(.created_at)  tags=[\((.metadata.container.tags // []) | join(", "))]"
             ' /tmp/versions.json
             
+            echo "Anzahl geschützt: $(wc -l < /tmp/protected-ids.txt | tr -d ' ')"
+
             # Löschkandidaten:
             # - älter als MAX_AGE_DAYS
             # - nicht die aktuellste Version eines Tags
             #
             # Ungetaggte Versionen werden damit nach 90 Tagen vollständig gelöscht.
-            echo "Gelöschte Versionen:"
             jq -r \
                 --arg cutoff "${CUTOFF}" \
                 --rawfile protected /tmp/protected-ids.txt '
@@ -101,7 +108,11 @@ jobs:
                 | select(.created_at < $cutoff)
                 | select(.id as $id | $protected_ids | index($id) | not)
                 | .id
-                ' /tmp/versions.json |
+                ' /tmp/versions.json \
+                > /tmp/delete-ids.txt
+
+            echo "Löschkandidaten: $(wc -l < /tmp/delete-ids.txt | tr -d ' ')"
+            echo "Gelöschte Versionen:"
             while read -r ID; do
                 [[ -n "${ID}" ]] || continue
 
@@ -118,7 +129,7 @@ jobs:
 
                 gh api \
                     --method DELETE \
-                    "/user/packages/container/${PACKAGE}/versions/${ID}"
-            done
+                    "/users/${OWNER}/packages/container/${PACKAGE}/versions/${ID}"
+            done < /tmp/delete-ids.txt
             echo "Fertig."
 # ***** EOF *****
