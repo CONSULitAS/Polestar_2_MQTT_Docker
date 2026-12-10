@@ -21,6 +21,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Checkov CKV2_GHA_1 verlangt explizite Top-Level-Permissions; die Jobs
+# setzen ihre eigenen, hier bleibt es beim Minimum fuer alle.
+permissions:
+  contents: read
+
 env:
   REGISTRY_GITHUB: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
