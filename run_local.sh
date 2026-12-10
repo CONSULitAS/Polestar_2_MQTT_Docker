@@ -121,4 +121,9 @@ if (( ${#missing_optional_env[@]} > 0 )); then
 fi
 
 echo "Starting ${APP_FILE}"
-exec "${VENV_PYTHON}" -u "${APP_FILE}" "${APP_ARGS[@]}"
+# bash 3.2 (macOS) treats an empty "${APP_ARGS[@]}" as unbound under `set -u`,
+# so only expand the array when an argument was actually passed.
+if (( ${#APP_ARGS[@]} > 0 )); then
+    exec "${VENV_PYTHON}" -u "${APP_FILE}" "${APP_ARGS[@]}"
+fi
+exec "${VENV_PYTHON}" -u "${APP_FILE}"

@@ -19,6 +19,11 @@
 
 ## Weitere Aufgaben
 
+- [ ] Token-Logging entschärfen
+  - Kontext: `get_api_token()` und `refresh_access_token()` in `src/auth.py` geben den
+    vollständigen Refresh-Token (und Teile des Access-Tokens) im Klartext aus.
+  - Ziel: nur gekürzte/maskierte Token-Ausgabe, gemäß AGENTS.md ("keine Tokens in Logs").
+  - Akzeptanz: Logs enthalten keine vollständigen Tokens mehr; Login/Refresh bleiben unverändert.
 - [ ] OpenWB-Topic vollständig per ENV konfigurierbar machen
 - [ ] Logging strukturieren
 - [ ] Weitere testbare Kernlogik aus `src/Polestar_2_MQTT.py` extrahieren
@@ -32,6 +37,7 @@
 ## Chronologischer Verlauf
 
 - [x] 2026-12-10: Login-Flow um den neuen Keycloak-Login (`auth.polestar.com`) erweitert; Redirect-Kette, Cookie-Session und T&C-Seite werden abgearbeitet, der PingFederate-Flow bleibt Fallback. Login inklusive Token-Tausch real gegen die Polestar API verifiziert.
+- [x] 2026-12-10: `run_local.sh` ohne Argumente reparieren (leeres `APP_ARGS`-Array scheiterte unter `set -u` mit bash 3.2 auf macOS).
 - [x] 2026-04-20: Einstiegspunkt abgesichert und GraphQL-Payloads aus dem Hauptskript ausgelagert.
 - [x] 2026-04-21: Projektbasis für Agenten und Doku eingeführt.
 - [x] 2026-04-21: Lokale GraphQL-Overrides für Container-Betrieb eingeführt.
