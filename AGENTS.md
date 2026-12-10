@@ -30,7 +30,7 @@ Dieses Repository betreibt einen Docker-basierten Gateway zwischen der Polestar 
 - Zum Abschluss Arbeitsbaum und Index prüfen: `git diff --check`, `git diff --cached --check` und `git status --short`; Umbenennungen zusätzlich mit `git diff --cached --summary` kontrollieren.
 
 ## Agenten-Wissen
-- Erkenntnisse und Konventionen zu GitHub-Workflows (Trigger, Permissions, Registry-Cleanup, Keepalive, Diagnose): siehe [agents/github-workflows.md](agents/github-workflows.md).
+- Erkenntnisse und Konventionen zu GitHub-Workflows (Trigger, Permissions, Registry-Cleanup, Keepalive, Dependabot, Diagnose): siehe [agents/github-workflows.md](agents/github-workflows.md).
 
 ## Arbeitsrichtlinien für Mitwirkende
 - Kleine, nachvollziehbare Änderungen mit klarer Commit-Beschreibung.
@@ -49,6 +49,7 @@ Dieses Repository betreibt einen Docker-basierten Gateway zwischen der Polestar 
 - API-/Login-Änderungen mit dem passenden lokalen Modus von `./run_local.sh` prüfen; ein erfolgreicher lokaler Lauf genügt für den einzelnen Umsetzungsschritt.
 - Container nur bei Docker-/Image-/Mount-spezifischen Änderungen oder ausdrücklich vorgesehenen Container-Abnahme-Gates bauen und prüfen. Kein routinemäßiger Container-Build nach jeder Codeänderung; ein entfallender Container-Test blockiert die lokale Abnahme nicht.
 - Bei Änderungen an MQTT-Topics auf Rückwärtskompatibilität achten (bestehende Dashboards/Node-RED-Flows).
+- Bei neuen Laufzeit-Abhängigkeiten in `src/requirements.txt` das Paket zusätzlich in die `ignore`-Liste des Root-`pip`-Eintrags in `.github/dependabot.yml` aufnehmen; sonst entstehen doppelte Dependabot-PRs (Details: [agents/github-workflows.md](agents/github-workflows.md), Abschnitt „Dependabot").
 
 ## Definition of Done (DoD)
 - Anwendung startet ohne Fehler (lokal oder via Docker).
