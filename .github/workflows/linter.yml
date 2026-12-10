@@ -12,21 +12,22 @@ name: Lint Code Base
 #
 
 # cancel a currently running workflow from the same PR, branch or tag when a new workflow is triggered
-# source: https://stackoverflow.com/questions/66335225/how-to-cancel-previous-runs-in-the-pr-when-you-push-new-commitsupdate-the-curre/67939898#67939898
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-#############################
-# Start the job on all push #
-#############################
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [master, main]
+  # manuell ausloesbar, damit Aenderungen ohne PR geprueft werden koennen
+  workflow_dispatch:
 
-# Restrict default GITHUB_TOKEN permissions to least privilege
+# Restrict GITHUB_TOKEN to the scopes super-linter needs
 permissions:
   contents: read
+  pull-requests: read
 
 ###############
 # Set the Job #
@@ -37,6 +38,7 @@ jobs:
     name: Lint Code Base
     # Set the agent to run on
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     ##################
     # Load all steps #
@@ -59,6 +61,7 @@ jobs:
         uses: github/super-linter/slim@v7
         env:
           VALIDATE_ALL_CODEBASE: false
-          # Change to 'master' if your main branch differs
-          DEFAULT_BRANCH: ${{ github.base_ref }}
-          GITHUB_TOKEN: ${{ secrets.LINTER_TOKEN }}
+          # Fester Default-Branch: base_ref waere der PR-Zielbranch
+          DEFAULT_BRANCH: main
+          # Repo-Token statt PAT; bei PRs aus Forks ist ohnehin kein Secret verfuegbar
+          GITHUB_TOKEN: ${{ github.token }}
