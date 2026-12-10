@@ -10,7 +10,10 @@ erneut debuggt werden müssen.
   in Registries). Ein `push: branches: ["**"]` veröffentlicht sonst Images aus
   jedem Feature-Branch und löst bei jedem Doku-Push einen Multi-Arch-Build aus.
 - **Version-Tags nur bauen, wenn sie gepflegt werden.** Ohne saubere Releases
-  genügt `main` + `latest`.
+  genügt `main` + `latest`. Wenn `v*.*.*`-Tags genutzt werden, müssen sie im
+  Publish-Workflow sowohl als Trigger als auch als Metadaten-Typ
+  (`type=ref,event=tag`) hinterlegt sein – sonst bricht Buildx mit
+  `tag is needed when pushing to registry` ab.
 - **`permissions:` pro Job explizit setzen** (Least Privilege). Ohne Block gilt
   die Repo-Vorgabe (hier `write`); manche Scopes bergen mehr Rechte als nötig.
 - **Keine Third-Party-Action für Einzeiler.** Kleinschreibung des Repo-Namens
@@ -35,6 +38,10 @@ erneut debuggt werden müssen.
   Index trotzdem als `linux/arm/v6`.
 - **PR-Builds ohne Push:** `push: ${{ github.event_name != 'pull_request' }}`,
   Logins entsprechend mit `if:` absichern.
+- **Tag-Pushes nutzen den Workflow aus dem getaggten Commit.** Ein Fix auf
+  `main` wirkt nicht rückwirkend für bestehende Tags; der Tag muss nach dem
+  Fix neu gesetzt werden. `latest` bleibt per `flavor: latest=false` und
+  expliziter `type=raw`-Regel dem Default-Branch vorbehalten.
 - **Ein Credential pro Registry:** `DOCKERHUB_TOKEN` gilt für Registry-Login,
   API-Login und Description-Update. Legacy-Passwörter fallen weg.
 - **Actions-Stand (12/2026):** checkout v7, setup-python v7, docker/* v4–v7,
