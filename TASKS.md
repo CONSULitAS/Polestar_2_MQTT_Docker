@@ -139,6 +139,53 @@ keine echten Zugangsdaten (nur Platzhalter aus Doku/`.env.example`).
     Start ohne MQTT-Auth einen Hinweis loggen.
   - Akzeptanz: Doku enthält eine Security-Checkliste; Startwarnung bei anonymem Broker.
 
+## Workflow-Hygiene (CI)
+
+Offene Punkte aus der Workflow-Review (vgl. [agents/github-workflows.md](agents/github-workflows.md)).
+Erledigt am 2026-12-10: Keepalive-Permissions/Schwelle, Publish-Trigger und
+`BASE_IMAGE`, ein Docker-Hub-Credential, Cleanup für GHCR und Docker Hub,
+Dependabot mit `pip`/Gruppen/`ignore`.
+
+- [ ] W1 `linter.yml` härten
+  - Kontext: nutzt ein `LINTER_TOKEN`-PAT in einem PR-getriggerten Workflow,
+    `DEFAULT_BRANCH: ${{ github.base_ref }}` zeigt auf den PR-Zielbranch statt
+    auf `main`, läuft nur bei PRs (main wird nie gelintet), kein Timeout.
+  - Ziel: `${{ github.token }}`, `DEFAULT_BRANCH: main`, Push-Trigger auf `main`,
+    `timeout-minutes`, `workflow_dispatch` zum Testen.
+  - Akzeptanz: Lint-Lauf ohne PAT erfolgreich; `LINTER_TOKEN` löschbar.
+
+- [ ] W2 `python-tests.yml` erweitern
+  - Kontext: CI prüft nur `pytest`; `ruff.toml` und `pip-audit` werden nur lokal
+    (`run_tests.sh`) genutzt.
+  - Ziel: Ruff- und pip-audit-Schritt, `timeout-minutes`, pip-Cache; optional
+    Matrix 3.9/3.12 (ruff `target-version = py39`).
+  - Akzeptanz: PR-Lauf zeigt Lint- und Audit-Ergebnis; Lint-Fehler machen den Job rot.
+
+- [ ] W3 `keep-github-actions-alive.yml` nachschärfen
+  - Kontext: kein Timeout, keine sprechende Commit-Nachricht, kein `concurrency`.
+  - Ziel: `timeout-minutes: 10`, `COMMIT_MESSAGE: "chore: keepalive"`, `concurrency`.
+  - Akzeptanz: Keepalive-Commits sind in der Historie eindeutig erkennbar.
+
+- [ ] W4 `docker-cleanup.yml` absichern
+  - Kontext: kein `concurrency`; ein paralleler manueller Lauf berechnet dieselben
+    Kandidaten und scheitert am zweiten DELETE mit 404. Ergebnisse stehen nur im Log.
+  - Ziel: `concurrency`-Gruppe und `$GITHUB_STEP_SUMMARY` mit Zählern.
+  - Akzeptanz: Paralleler Lauf kann nicht doppelt löschen; Summary zeigt Bilanz.
+
+- [ ] W5 `docker-publish.yml` ergänzen
+  - Kontext: kein Herkunftsnachweis, kein Build-Cache; Cosign-/`docker_meta`-Blöcke
+    sind auskommentierter Ballast.
+  - Ziel: `provenance: true`, `sbom: true`, `cache-from/to: type=gha`, tote
+    Kommentare entfernen.
+  - Akzeptanz: Build bleibt erfolgreich und wird schneller; Attestation sichtbar.
+
+- [ ] W6 Repo-/Secret-Hygiene
+  - Kontext: ungenutzte Secrets `LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`;
+    kein `SECURITY.md` für das öffentliche Repo.
+  - Ziel: Secrets löschen, `SECURITY.md` mit Meldeweg anlegen; optional
+    `dependency-review-action` für PRs.
+  - Akzeptanz: `gh secret list` zeigt nur noch benötigte Einträge.
+
 ## Weitere Aufgaben
 
 - [ ] Login-Code vom alten PingFederate-Verfahren bereinigen
