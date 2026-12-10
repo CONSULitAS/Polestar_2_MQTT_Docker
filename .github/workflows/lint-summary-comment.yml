@@ -1,0 +1,118 @@
+---
+# Postet die Super-Linter-Zusammenfassung als Kommentar in den PR.
+#
+# Warum ein eigener Workflow? Bei `pull_request`-Laeufen aus Forks ist der
+# GITHUB_TOKEN read-only, Super-Linter kann seinen Bericht also nicht selbst
+# kommentieren. `workflow_run` laeuft dagegen im Basis-Repo mit Schreibrechten.
+# Sicherheitsregel: hier wird kein PR-Code ausgecheckt oder ausgefuehrt, nur
+# das Summary-Artefakt des Lint-Laufs gelesen.
+name: Lint summary comment
+
+# yamllint disable-line rule:truthy
+on:
+  workflow_run:
+    workflows: ["Lint Code Base"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: lint-summary-${{ github.event.workflow_run.id }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    # nur PR-Laeufe kommentieren, nicht die Push-Laeufe auf main
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: PR ermitteln
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_FROM_EVENT: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+          number="${PR_FROM_EVENT:-}"
+          if [[ -z "${number}" ]]; then
+            # Fork-PRs tauchen in workflow_run.pull_requests nicht immer auf,
+            # deshalb ueber die Head-SHA der offenen PRs suchen.
+            number="$(
+              gh pr list --repo "${GITHUB_REPOSITORY}" --state open --limit 100 \
+                --json number,headRefOid \
+                | jq -r --arg sha "${HEAD_SHA}" \
+                  'map(select(.headRefOid == $sha)) | .[0].number // empty'
+            )"
+          fi
+          if [[ -z "${number}" ]]; then
+            echo "Kein offener PR zu ${HEAD_SHA} gefunden - nichts zu kommentieren."
+            exit 0
+          fi
+          echo "PR #${number}"
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+
+      - name: Zusammenfassung laden
+        if: steps.pr.outputs.number != ''
+        # aeltere Laeufe haben kein Artefakt; dann gibt es nur den Kurzhinweis
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: super-linter-output
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: lint-output
+
+      - name: Kommentar schreiben oder aktualisieren
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.pr.outputs.number }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          set -euo pipefail
+          marker="<!-- super-linter-summary -->"
+          body=/tmp/lint-comment.md
+
+          {
+            echo "${marker}"
+            echo "### Super-Linter: ${CONCLUSION}"
+            echo
+            echo "[Workflow-Lauf ansehen](${RUN_URL})"
+            if [[ -f lint-output/super-linter-summary.md ]]; then
+              echo
+              echo "<details><summary>Zusammenfassung je Linter</summary>"
+              echo
+              # Artefaktinhalt ist nicht vertrauenswuerdig: Laenge begrenzen
+              head -c 50000 lint-output/super-linter-summary.md
+              echo
+              echo "</details>"
+            else
+              echo
+              echo "_Keine Detail-Zusammenfassung vorhanden (Lauf ohne Artefakt)._"
+            fi
+          } > "${body}"
+
+          # vorhandenen Kommentar wiederfinden, damit jeder Lauf denselben
+          # Kommentar aktualisiert statt neue anzulegen
+          existing_id="$(
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate --slurp \
+              | jq -r --arg marker "${marker}" \
+                'add | map(select(.body | contains($marker))) | .[0].id // empty'
+          )"
+
+          if [[ -n "${existing_id}" ]]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${existing_id}" \
+              -f body="$(cat "${body}")" > /dev/null
+            echo "Kommentar ${existing_id} auf PR #${PR} aktualisiert."
+          else
+            gh pr comment "${PR}" --repo "${GITHUB_REPOSITORY}" --body-file "${body}"
+            echo "Kommentar auf PR #${PR} erstellt."
+          fi

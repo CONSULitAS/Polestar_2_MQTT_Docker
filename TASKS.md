@@ -192,6 +192,16 @@ Dependabot mit `pip`/Gruppen/`ignore`.
   - Erledigt 2026-12-10: Lauf 48647034973 grün; Log zeigt `--attest type=provenance`
     und `type=sbom` sowie `importing cache manifest from gha:…`.
 
+- [ ] W7 Lint-Zusammenfassung als PR-Kommentar (auch für Fork-PRs)
+  - Kontext: Super-Linter schreibt seine Zusammenfassung nur auf die Run-Seite.
+    Bei `pull_request`-Läufen aus Forks ist der `GITHUB_TOKEN` read-only, ein
+    `pull-requests: write` im Linter-Workflow würde dort also nichts bewirken.
+  - Ziel: `SAVE_SUPER_LINTER_OUTPUT` + Artefakt im Linter-Workflow, dazu ein
+    Folgeworkflow auf `workflow_run`, der im Basis-Repo kommentiert und einen
+    bestehenden Kommentar aktualisiert statt neue anzulegen.
+  - Akzeptanz: Kommentar erscheint bei Fork-PRs (#33, künftige Beiträge);
+    im Folgeworkflow wird kein PR-Code ausgecheckt oder ausgeführt.
+
 - [x] W6 Repo-/Secret-Hygiene
   - Kontext: ungenutzte Secrets `LINTER_TOKEN`, `TOKEN`, `DOCKERHUB_PASSWORD`;
     kein `SECURITY.md` für das öffentliche Repo.

@@ -71,3 +71,16 @@ jobs:
           VALIDATE_MARKDOWN_PRETTIER: false
           VALIDATE_NATURAL_LANGUAGE: false
           VALIDATE_JSCPD: false
+          # Zusammenfassung als Artefakt fuer den Kommentar auf Fork-PRs
+          SAVE_SUPER_LINTER_OUTPUT: true
+
+      # Fork-PRs haben einen read-only Token, deshalb kommentiert der
+      # Folgeworkflow lint-summary-comment.yml mit diesem Artefakt.
+      - name: Upload lint summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: super-linter-output
+          path: super-linter-output/
+          if-no-files-found: ignore
+          retention-days: 7
