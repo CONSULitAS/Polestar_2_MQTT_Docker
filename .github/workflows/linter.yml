@@ -65,3 +65,9 @@ jobs:
           DEFAULT_BRANCH: main
           # Repo-Token statt PAT; bei PRs aus Forks ist ohnehin kein Secret verfuegbar
           GITHUB_TOKEN: ${{ github.token }}
+          # Formale Linter, die nur Rauschen erzeugen: Markdown-Formatierung und
+          # Rechtschreibpruefung (deutsche Doku) sowie Copy-Paste-Erkennung, die
+          # auf generierte Node-RED-JSON und Token-Helfer anschlaegt.
+          VALIDATE_MARKDOWN_PRETTIER: false
+          VALIDATE_NATURAL_LANGUAGE: false
+          VALIDATE_JSCPD: false
