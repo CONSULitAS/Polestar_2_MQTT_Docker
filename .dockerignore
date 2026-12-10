@@ -1,0 +1,45 @@
+# Build-Kontext klein halten: Der Dockerfile kopiert nur `src/`.
+# Alles andere (Secrets, Laufzeitdaten, Caches, Doku) bleibt ausserhalb des
+# Build-Kontexts und damit auch ausserhalb des CI-Caches.
+
+# Git und CI
+.git
+.github
+.gitignore
+.dockerignore
+
+# Secrets und lokale Konfiguration
+.env
+.env.*
+.env_local*
+
+# Python-Umgebungen und Caches
+.venv
+venv
+env
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Laufzeitdaten und lokale Overrides
+local-files
+state
+
+# Tests, Doku und Entwicklungswerkzeuge
+tests
+doc
+*.md
+requirements-dev.txt
+ruff.toml
+pytest.ini
+run_tests.sh
+run_local.sh
+
+# Docker-/Compose-Dateien und sonstiges Beiwerk
+docker-compose*.yml
+graphql_schema.gql
+Node-RED_interface.json
+LICENSE
+.DS_Store
