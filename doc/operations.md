@@ -27,3 +27,7 @@
   auf polestar.com anmelden und den Schritt abschließen.
 - Keine MQTT-Nachrichten: Broker-Adresse/Port/Authentifizierung prüfen.
 - Keine lokalen GraphQL-Overrides: Existenz und Funktionsnamen in `local-files/graphql_queries.py` prüfen.
+
+## Testnotiz
+
+Temporärer Absatz, um den Lint-Folgeworkflow zu prüfen.
