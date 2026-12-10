@@ -2,7 +2,7 @@
 name: Keep workflows alive
 permissions:
   pull-requests: write
-  contents: read
+  contents: write
 
 # yamllint disable-line rule:truthy
 on:
