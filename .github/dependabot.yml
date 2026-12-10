@@ -1,16 +1,52 @@
 version: 2
 updates:
-  # Maintain dependencies for GitHub Actions
+  # Laufzeitabhaengigkeiten aus src/requirements.txt (requests, paho-mqtt, pytz)
+  - package-ecosystem: "pip"
+    directory: "/src"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "python"]
+    commit-message:
+      prefix: "deps"
+    groups:
+      python-runtime:
+        patterns: ["*"]
+
+  # Test-/Lint-Abhaengigkeiten aus requirements-dev.txt (pytest, ruff)
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "python"]
+    commit-message:
+      prefix: "deps"
+    groups:
+      python-dev:
+        patterns: ["*"]
+
+  # GitHub Actions (Workflows unter .github/workflows)
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-  # Enable version updates for Docker
+      interval: "daily"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "github_actions"]
+    commit-message:
+      prefix: "deps"
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Docker-Basisimage aus dem Dockerfile im Repo-Root
   - package-ecosystem: "docker"
-    # Look for a `Dockerfile` in the `root` directory
     directory: "/"
-    # Check for updates once a week
     schedule:
-      interval: "weekly"
+      interval: "daily"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "deps"
 
 # ***** EOF *****
