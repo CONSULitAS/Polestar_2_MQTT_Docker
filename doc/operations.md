@@ -22,6 +22,8 @@
 - MQTT-LWT-Topic beobachten: `<MQTT_BASE_TOPIC>/container/connected`
 
 ## Häufige Fehlerbilder
-- Login schlägt fehl: Credentials prüfen, Polestar-Kontozugang im Web testen.
+- Login schlägt fehl: Credentials prüfen, Polestar-Kontozugang im Web testen. Meldet das
+  Log einen zusätzlichen Login-Schritt (z. B. neue Zustimmungsseite), einmal im Browser
+  auf polestar.com anmelden und den Schritt abschließen.
 - Keine MQTT-Nachrichten: Broker-Adresse/Port/Authentifizierung prüfen.
 - Keine lokalen GraphQL-Overrides: Existenz und Funktionsnamen in `local-files/graphql_queries.py` prüfen.

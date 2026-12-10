@@ -31,6 +31,7 @@
 
 ## Chronologischer Verlauf
 
+- [x] 2026-12-10: Login-Flow um den neuen Keycloak-Login (`auth.polestar.com`) erweitert; Redirect-Kette, Cookie-Session und T&C-Seite werden abgearbeitet, der PingFederate-Flow bleibt Fallback. Login inklusive Token-Tausch real gegen die Polestar API verifiziert.
 - [x] 2026-04-20: Einstiegspunkt abgesichert und GraphQL-Payloads aus dem Hauptskript ausgelagert.
 - [x] 2026-04-21: Projektbasis für Agenten und Doku eingeführt.
 - [x] 2026-04-21: Lokale GraphQL-Overrides für Container-Betrieb eingeführt.

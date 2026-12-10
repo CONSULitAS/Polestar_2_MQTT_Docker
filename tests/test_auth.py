@@ -264,3 +264,93 @@ def test_ensure_valid_token_falls_back_to_full_login_when_refresh_fails(auth_cli
     )
 
     assert result == fresh_login
+
+#####################################
+# tests for Keycloak login flow
+
+
+class FakeSession:
+    def __init__(self, responses):
+        self._responses = iter(responses)
+        self.headers = {}
+        self.cookies = auth.requests.cookies.RequestsCookieJar()
+        self.calls = []
+
+    def get(self, url, allow_redirects=False, headers=None):
+        self.calls.append(("GET", url, headers, None))
+        response = next(self._responses)
+        response.url = url
+        return response
+
+    def post(self, url, headers=None, data=None, allow_redirects=False):
+        self.calls.append(("POST", url, headers, data))
+        response = next(self._responses)
+        response.url = url
+        return response
+
+
+def test_parse_keycloak_page_extracts_login_action_and_message():
+    html = """
+    <script>
+      const kcContext = {
+        \"pageId\": \"login\",
+        \"loginAction\": \"https://auth.polestar.com/realms/polestar/login-actions/authenticate?session_code=abc&amp;execution=123\",
+        \"message\": { \"type\": \"error\", \"summary\": \"Invalid username or password.\" }
+      };
+    </script>
+    """
+
+    page = PolestarAuthClient._parse_keycloak_page(html)
+
+    assert page["pageId"] == "login"
+    assert page["loginAction"] == (
+        "https://auth.polestar.com/realms/polestar/login-actions/authenticate?session_code=abc&execution=123"
+    )
+    assert page["messageType"] == "error"
+    assert page["messageSummary"] == "Invalid username or password."
+
+
+def test_get_authorization_code_supports_keycloak_redirect_flow(
+    auth_client, monkeypatch, make_response
+):
+    keycloak_page = """
+    <html><script>
+      const kcContext = {
+        \"pageId\": \"login\",
+        \"loginAction\": \"https://auth.polestar.com/realms/polestar/login-actions/authenticate?session_code=abc\"
+      };
+    </script></html>
+    """
+    session = FakeSession(
+        [
+            make_response(
+                status_code=302,
+                headers={"Location": "https://auth.polestar.com/realms/polestar/protocol/openid-connect/auth?client_id=l3oopkc_10"},
+            ),
+            make_response(status_code=200, text=keycloak_page),
+            make_response(
+                status_code=302,
+                headers={"Location": "https://polestarid.eu.polestar.com/as/abc/resume/as/authorization.ping"},
+            ),
+            make_response(
+                status_code=302,
+                headers={"Location": "https://www.polestar.com/sign-in-callback?code=kc-code-123&state=ea5aa2860f894a9287a4819dd5ada85c"},
+            ),
+        ]
+    )
+
+    monkeypatch.setattr(auth.requests, "Session", lambda: session)
+    monkeypatch.setattr(
+        auth_client,
+        "_generate_code_verifier_and_challenge",
+        lambda: ("fixed-verifier", "fixed-challenge"),
+    )
+
+    code, code_verifier = auth_client.get_authorization_code("user@example.com", "secret")
+
+    assert code == "kc-code-123"
+    assert code_verifier == "fixed-verifier"
+    post_calls = [call for call in session.calls if call[0] == "POST"]
+    assert post_calls[0][1].startswith("https://auth.polestar.com/realms/polestar/login-actions/authenticate")
+    assert post_calls[0][3]["username"] == "user@example.com"
+    assert post_calls[0][3]["password"] == "secret"
