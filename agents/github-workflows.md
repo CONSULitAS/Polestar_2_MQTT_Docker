@@ -20,7 +20,8 @@ erneut debuggt werden müssen.
 - **Logs sichtbar machen:** Anzahl gefundener Objekte und Löschkandidaten vor
   dem Löschen ausgeben – auch für unbeaufsichtigte Läufe.
 - **Aktionen aktuell halten**, zusätzlich SHA-Pinning anstreben (siehe S11 in
-  `TASKS.md`); Dependabot deckt `github-actions` und `docker` ab, `pip` fehlt.
+  `TASKS.md`). Dependabot deckt `github-actions`, `docker` und `pip` ab
+  (Konfiguration: Abschnitt „Dependabot" unten).
 
 ## Docker-Build und -Publish (`docker-publish.yml`)
 
@@ -79,6 +80,36 @@ erneut debuggt werden müssen.
 - `ruff` gehört in `python-tests.yml`, weil `run_tests.sh` sonst nur lokal
   prüft und die CI-Lints von super-linter nicht `ruff.toml` verwenden.
 - `pip-audit` gegen `src/requirements.txt` in der CI ergänzen (S9).
+
+## Dependabot (`.github/dependabot.yml`)
+
+- **Vier Einträge:** `pip` für `/src` (`src/requirements.txt`, Laufzeit) und
+  `/` (`requirements-dev.txt`, Test/Lint), `github-actions` und `docker`.
+  Zeitplan `daily`, `open-pull-requests-limit: 5`, `commit-message.prefix: deps`
+  und je eine `groups`-Sammelgruppe – so entsteht pro Ökosystem ein PR statt
+  mehrerer Einzel-PRs.
+- **Doppelte pip-PRs entstehen durch `-r`:** `requirements-dev.txt` bindet
+  `src/requirements.txt` ein, Dependabot löst Includes auf und sieht
+  `requests`, `paho-mqtt` und `pytz` in **beiden** Verzeichnissen. Lösung: im
+  Root-Eintrag per `ignore` ausschließen – die Pakete bleiben über `/src`
+  vollständig abgedeckt, es fehlt kein Update:
+  ```yaml
+      ignore:
+        - dependency-name: "requests"
+        - dependency-name: "paho-mqtt"
+        - dependency-name: "pytz"
+  ```
+- **Pflegepflicht:** Wird ein neues Laufzeit-Paket in `src/requirements.txt`
+  aufgenommen, muss es in diese `ignore`-Liste. Sonst erscheinen wieder
+  Doppel-PRs (kein Datenverlust, nur Rauschen).
+- **Alternative dazu:** `-r src/requirements.txt` aus `requirements-dev.txt`
+  entfernen und in `run_tests.sh`/CI beide Dateien explizit installieren –
+  dann braucht es keine `ignore`-Liste, dafür zwei Anpassungen an den Skripten.
+- **Labels müssen existieren:** Dependabot legt keine Labels an. Verwendet
+  werden `dependencies`, `python`, `github_actions`, `docker`; fehlende Labels
+  werden stillschweigend ignoriert (`gh label create …`).
+- **Grenze:** Dependabot aktualisiert Actions nur auf Tags, **nicht auf
+  Commit-SHAs** – SHA-Pinning bleibt manuelle Arbeit (oder Renovate).
 
 ## Diagnose
 
