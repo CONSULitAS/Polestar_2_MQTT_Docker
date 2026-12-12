@@ -385,3 +385,15 @@ def test_status_is_published_before_first_api_call(setup):
     polling.run_cycle()
 
     assert calls_at_publish[0] == 0
+
+
+# Ein erfolgreicher Reconnect wird sichtbar protokolliert, der erste Connect nicht.
+def test_reconnect_is_logged(setup, caplog):
+    polling, client, _, _ = setup
+
+    with caplog.at_level(logging.INFO):
+        polling.mqtt._on_disconnect(client, None, None, Mock(), None)
+        polling.mqtt._on_connect(client, None, None, Mock(is_failure=False), None)
+
+    assert "MQTT connection lost; reconnecting" in caplog.text
+    assert "MQTT reconnected" in caplog.text

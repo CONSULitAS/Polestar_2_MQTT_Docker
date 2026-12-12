@@ -107,6 +107,8 @@ class MqttConnection:
             logger.warning("MQTT connection rejected by broker")
             return
         self.generation += 1
+        if self.generation > 1:
+            logger.info("MQTT reconnected")
         self.connected.set()
 
     def _on_disconnect(self, client, userdata, flags, reason_code, properties) -> None:
