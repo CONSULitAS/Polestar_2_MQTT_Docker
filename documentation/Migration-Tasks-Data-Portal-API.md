@@ -776,24 +776,53 @@ prozessweit ausgeschlossene NoData-Verhalten ausdrücklich entscheiden, damit
 
 ### Offene Umsetzung und Abnahme
 
-- [ ] Startreihenfolge festlegen: Konfiguration, MQTT, Credential-Status, Token, VIN-Prüfung, Polling.
-- [ ] Vorhandenen Betriebsstatus und LWT in den Dauerlauf integrieren; Credential-Prüfung mindestens täglich ausführen und Status vor API-Abrufen verfügbar machen.
-- [ ] Die vorhandene endpunktbezogene Diagnose aus dem Einmallauf in das dauerhafte Polling einbinden und über mehrere Zyklen testen; übersprungene NoData-Endpunkte behalten ihren Diagnosezeitstempel, ein späterer Erfolg setzt den Zustand auf `OK`.
-- [ ] Das bisherige `wait_and_die()` entfernen.
-- [ ] Temporäre API-Fehler ohne Prozessende behandeln.
-- [ ] Ungültige lokale Konfiguration wie in M2 beim Start ablehnen. Berechtigungs- und Credential-Fehler zur Laufzeit klar kennzeichnen und mit langsamem Retry behandeln, damit MQTT-Status beobachtbar bleibt.
+- [x] Startreihenfolge festlegen: Konfiguration, MQTT, Credential-Status, Token, VIN-Prüfung, Polling (2026-12-01, `service.py`).
+- [x] Vorhandenen Betriebsstatus und LWT in den Dauerlauf integrieren; Credential-Prüfung mindestens täglich ausführen und Status vor API-Abrufen verfügbar machen (2026-12-01; Prüfung je Zyklus).
+- [ ] (Teilweise 2026-12-01: Diagnose ist eingebunden, Mehrzyklus-Test mit NoData → `OK` fehlt.) Die vorhandene endpunktbezogene Diagnose aus dem Einmallauf in das dauerhafte Polling einbinden und über mehrere Zyklen testen; übersprungene NoData-Endpunkte behalten ihren Diagnosezeitstempel, ein späterer Erfolg setzt den Zustand auf `OK`.
+- [x] Das bisherige `wait_and_die()` entfernen (mit dem Legacy-Code entfallen; 2026-12-01 bestätigt).
+- [x] Temporäre API-Fehler ohne Prozessende behandeln (2026-12-01; Wiederholung im nächsten schnellen Zyklus).
+- [x] Ungültige lokale Konfiguration wie in M2 beim Start ablehnen. Berechtigungs- und Credential-Fehler zur Laufzeit klar kennzeichnen und mit langsamem Retry behandeln, damit MQTT-Status beobachtbar bleibt (2026-12-01; 30 min Pause).
 - [ ] Zuständigkeit und Gesamtbudget für Retries zwischen HTTP-Client, TokenProvider und Polling festlegen; Anzahl der Versuche, Backoff-Obergrenzen und Verhalten nach Erschöpfung dokumentieren, damit verschachtelte Retries keine Request-Flut erzeugen.
-- [ ] Ergänzende M5-QS: `502` wie im MVP-Konzept als temporären Fehler behandeln und durch Regressionstest absichern.
-- [ ] Ergänzende M5-QS: Höchstens einen durch `401` ausgelösten Token-Neubezug pro fachlichem Request auch über gemischte Folgen wie `401 → 503 → 401` sicherstellen; einen bereits verbrauchten Auth-Retry nicht durch Transport- oder Serverfehler zurücksetzen.
-- [ ] Token-Endpunkt-Ausfälle und die Erholung nach ausgeschöpften Retries ausdrücklich testen.
+- [x] Ergänzende M5-QS: `502` wie im MVP-Konzept als temporären Fehler behandeln und durch Regressionstest absichern (zusätzlich `504`; 2026-12-01).
+- [x] Ergänzende M5-QS: Höchstens einen durch `401` ausgelösten Token-Neubezug pro fachlichem Request auch über gemischte Folgen wie `401 → 503 → 401` sicherstellen; einen bereits verbrauchten Auth-Retry nicht durch Transport- oder Serverfehler zurücksetzen (2026-12-01).
+- [x] Begrenzte Retries des Token-Endpunkts für Transportfehler und `429`/`5xx`; `400`/`401` ohne Retry (2026-12-01).
+- [ ] Erholung nach ausgeschöpften Token-Retries über mehrere Polling-Zyklen testen.
 - [ ] Eine enge Docker-Restart- oder Token-Request-Schleife verhindern.
-- [ ] SIGTERM-Verarbeitung und MQTT-Disconnect beibehalten bzw. testen.
-- [ ] Polling-, Backoff- und `Retry-After`-Wartezeiten unterbrechbar gestalten; SIGTERM während langer Wartezeiten und laufender Requests innerhalb einer dokumentierten Shutdown-Frist testen.
-- [ ] Systemzeitänderungen dürfen die Access-Token-Frist nicht verfälschen; monotone Zeit verwenden.
+- [x] SIGTERM-Verarbeitung und MQTT-Disconnect beibehalten bzw. testen (2026-12-01; Unit-Test und lokaler Lauf: Exit 0, retained `offline`).
+- [x] Polling-, Backoff- und `Retry-After`-Wartezeiten unterbrechbar gestalten; laufende Requests enden nach höchstens 30 s, `stop_grace_period: 60s` dokumentiert (2026-12-01).
+- [x] Systemzeitänderungen dürfen die Access-Token-Frist nicht verfälschen; monotone Zeit verwenden (TokenProvider nutzt `time.monotonic`; 2026-12-01 bestätigt).
 - [ ] Quellzeit-Rückschritte gegenüber dem zuletzt akzeptierten Stand über mehrere Polling-Zyklen ablehnen; weder Telemetrie noch Inventarbereinigung für diese Antwort ausführen.
 - [ ] Integrationstests für mehrere Polling-Zyklen, Token-Erneuerung und Fehlererholung ergänzen.
 
+**Ergänzungen aus dem Abgleich mit der Data-Portal-Dokumentation (2026-12-01):**
+
+- [x] Endpunkte über optionales `POLESTAR_MODEL` anhand `x-supported-models` filtern; Token-Scope aus gefiltertem Katalog bilden.
+- [x] `403` mit `AUTHZ_VIN_UNAUTHORIZED` / `AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE` beendet den Katalogabruf nach dem ersten Treffer.
+- [x] `Retry-After` oberhalb der Backoff-Obergrenze führt ohne Wartezeit zum Fehler statt zu unbegrenztem Blockieren.
+- [x] (2026-12-01: Budgetprüfung beim Start mit 80 % Planungsanteil, Zähler je HTTP-Versuch, `container/api_calls_today`, Pause bis zum nächsten UTC-Tag. Offen: ob `/token` mitzählt, Reset-Zeitpunkt des Portals, Zähler über Neustarts.) Tageslimit (10.000 Calls je Client) absichern: Mindestzyklus aus der tatsächlichen Calls-Anzahl je Zyklus ableiten statt fester 10 s, Calls je Tag zählen und als Betriebsstatus publizieren, bei Erschöpfung bis zum Tageswechsel pausieren.
+  - Gemessen am 2026-12-01 (gemockter Einmallauf mit gebündelter OpenAPI): 17 Calls ohne Modellfilter (1 Token, 1 `/v1/vehicles`, 15 Endpunkte), 16 mit `POLESTAR_MODEL="Polestar 2"` (14 Endpunkte), jeweils ohne Retries. Bei 270 s Zyklus ≈ 320 Zyklen/Tag ≈ 5.100–5.400 Calls; bei 16 Calls/Zyklus liegt der rechnerische Mindestzyklus bei ≈ 138 s ohne Retry-Reserve.
+  - Im Dauerlauf nicht jeden Zyklus nötig: Token nur bei Ablauf (`expiresIn`), `/v1/vehicles` z. B. stündlich, NoData-Endpunkte (z. B. `is-at-charge-location`) ausgeschlossen. Klären, ob `/token` überhaupt auf das Tageslimit zählt.
+- [x] (2026-12-01: `POLESTAR_CYCLE` 270 s / `POLESTAR_SLOW_CYCLE` 1800 s; geplant ≈ 2.100 Calls/Tag.) Gestaffeltes Polling: schnell veränderliche Endpunkte (`battery`, `location`, `availability`, `exterior`, `parking-climatization`) je Zyklus, langsame (`health`, `odometer`, `pre-cleaning`, alle `charging/*`-Einstellungen) z. B. alle 30–60 min. Grobe Schätzung: ≈ 1.900 statt ≈ 5.100 Calls/Tag bei 270 s; Intervalle konfigurierbar machen.
+- [x] (2026-12-01: nach `POLESTAR_CYCLE` keine weiteren Endpunkte; übersprungene bleiben fällig. Ein laufender Request wird nicht abgebrochen.) Gesamtfrist je Polling-Zyklus einführen; der Worst Case aus Timeouts und Backoff darf den Zyklus nicht beliebig verlängern.
+- [ ] (Teilweise 2026-12-01: NoData-Ausschlüsse gelten bis zur stündlichen Fahrzeugprüfung und werden dann erneut versucht; dauerhafte `403`/`404` ohne NoData-Meldung werden weiter je Fälligkeit abgefragt.) Endpunktausschlüsse zyklusübergreifend steuern: dauerhafte `403`/`404` nicht jeden Zyklus wiederholen, NoData-Ausschlüsse nach N Zyklen erneut prüfen.
+- [x] (2026-12-01: stündlich; nach Berechtigungsfehlern beim nächsten Versuch sofort.) `/v1/vehicles`-Prüfung nicht in jedem Zyklus ausführen (z. B. stündlich), Markt-/Berechtigungsverlust trotzdem zeitnah melden.
+- [ ] Verhalten des Token-Endpunkts bei nicht freigegebenen Scopes klären; ggf. Scope-Auswahl/Endpunkt-Ausschlüsse konfigurierbar machen (auch zum Abschalten von `location`).
+- [ ] Credential-Fehler (`401` am Token-Endpunkt) als eigenen Status in `container/credentials/*` melden.
+- [ ] Antwortvertrag schärfen: `meta` und `meta.domain` als Pflichtfelder prüfen; Veralten über `timestamp`/`metaReceivedAt`/`metaEventId` zyklusübergreifend erkennen.
+- [ ] `is-at-charge-location`: laut Web-Doku nur Polestar 3, laut gebündelter OpenAPI alle Modelle. Lokaler Lauf am 2026-12-01 lieferte `404 / DATA_NOT_AVAILABLE` für das Fahrzeug – stützt die Web-Doku. Endpunkt für `Polestar 2` ausschließen (z. B. Modellliste der lokalen OpenAPI korrigieren oder Override-Liste), damit `POLESTAR_MODEL` ihn filtert.
+- [ ] `charge-locations` (laut Doku und OpenAPI nur Polestar 3) erzeugte im selben Lauf keine Fehlermeldung, wurde also vermutlich mit `200` beantwortet. Mit `debug_responses` prüfen, ob der Inhalt sinnvoll ist, bevor der Modellfilter ihn für Polestar 2 dauerhaft entfernt.
+- [x] (2026-12-01: im Dauerbetrieb; der Einmallauf liest weiterhin zuerst die API.) Startreihenfolge: MQTT-Verbindung vor den API-Abrufen aufbauen und prüfen. Ein lokaler Lauf am 2026-12-01 las alle Endpunkte und scheiterte erst danach an einem nicht auflösbaren Broker – jeder Lauf mit fehlerhafter MQTT-Konfiguration verbraucht so ≈ 17 Calls.
+- [x] (2026-12-01: Dauerbetrieb und Einmallauf.) Verständliche Fehlermeldung bei MQTT-Verbindungsfehlern: statt `Data Portal runonce failed (gaierror)` z. B. `MQTT broker host could not be resolved` / `MQTT connection refused`, weiterhin ohne Hostnamen oder Zugangsdaten.
+- [ ] Katalog vorwärtskompatibel machen: unbekannte Pfade/`$ref` in einer lokalen OpenAPI überspringen und protokollieren statt den Start abzubrechen.
+- [ ] Optional: `location.altitude`/`speed` (Strings) numerisch publizieren, `utc0` bei Timer-Zeiten auswerten, `x-delegated-account-id` für Drittanbieter-Credentials unterstützen.
+
+- [x] Container-Abnahme des Dauerbetriebs (2026-12-01): Image gebaut; Container mit `--restart unless-stopped`, `--stop-timeout 60`, separatem Testtopic `polestar2-container-test` und temporärem `/local-files` gegen echte API und lokales Mosquitto (`host.docker.internal`). Healthcheck nach 10 s `healthy`, UID 999, erster Zyklus 14 Endpunkte / 16 Calls / 286 Topics, Inventar samt `.lock` im Mount geschrieben; `docker stop` nach 0,1 s mit Exit-Code 0, kein Neustart, retained `connected = offline`. Nicht geprüft: automatischer Neustart nach Absturz und Übergang auf `unhealthy` bei veraltetem Heartbeat (nur Unit-Test).
+- [ ] Mehrzyklus-Integrationstest mit echtem Testbroker (Broker-Neustart während des Dauerbetriebs, Reconnect und erneutes `online`).
+- [ ] Tageszähler über Neustarts persistieren, damit eine Neustartschleife das Limit nicht unbemerkt aufbraucht.
+
 **Abnahme:** Der Dienst läuft nach temporären HTTP- und MQTT-Problemen weiter und beendet sich bei SIGTERM sauber.
+
+**Nachweis 2026-12-01:** Ruff und 464 Unit-Tests sowie 4 MQTT-Integrationstests erfolgreich. Lokaler Dauerbetrieb gegen die echte API und lokales Mosquitto: erster Zyklus 15 Endpunkte, 17 Calls, 295 Topics, 1 NoData-Endpunkt; SIGTERM beendet sofort mit Exit-Code 0 und retained `connected = offline`. Mehrere echte Zyklen und Reconnect gegen den echten Broker wurden noch nicht beobachtet.
 
 ## M8 – Container, Deployment und Dokumentation migrieren
 

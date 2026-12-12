@@ -21,8 +21,9 @@ services:
     build: .
     image: polestar-data-portal:local
     container_name: "polestar2mqtt"
-    # Current runtime completes one cycle; persistent polling is still pending.
-    restart: "no"
+    restart: unless-stopped
+    # time for an in-flight HTTP request and the final "offline" status on SIGTERM
+    stop_grace_period: 60s
     environment:
       # Credentials for Polestar Data Portal API (https://data-portal.polestar.com/de/api-credentials/docs)
       # see "Account ID / x-client-id" in the "API Documentation" tab
@@ -34,10 +35,13 @@ services:
       POLESTAR_CLIENT_SECRET_EXPIRES_AT: "${POLESTAR_CLIENT_SECRET_EXPIRES_AT}"
       # VIN of the vehicle (one container per vehicle with its own VIN)
       POLESTAR_VIN:                      "${POLESTAR_VIN}"
+      # optional: vehicle model as named in the API spec, skips unsupported endpoints
+      POLESTAR_MODEL:                    "Polestar 2"
 
       # standard configuration
       TZ:                "Europe/Berlin"
-      POLESTAR_CYCLE:    270 # seconds
+      POLESTAR_CYCLE:    270 # seconds, battery/location/availability/exterior/climate
+      POLESTAR_SLOW_CYCLE: 1800 # seconds, all other endpoints (health, odometer, charging settings)
       MQTT_BROKER:       "192.168.1.100" # IP or DNS name
       MQTT_PORT:         "1883"
       MQTT_USER:         "${MQTT_USER}" # keep empty in .env if broker has no login

@@ -36,6 +36,7 @@ def make_provider(clock: FakeClock) -> TokenProvider:
         "client-id",
         "client-secret",
         monotonic=clock,
+        sleep=lambda _: None,
     )
 
 
@@ -204,3 +205,51 @@ def test_scope_snapshot_survives_cache_expiry_and_forced_renewal(requests_mock):
     provider.get_token(force_refresh=True)
     assert requests_mock.call_count == 3
     assert all(request.json()["scope"] == scope for request in requests_mock.request_history)
+
+
+@pytest.mark.parametrize("status_code", [429, 500, 502, 503, 504])
+# Ausfälle des Identitätsdienstes werden begrenzt wiederholt und können sich erholen.
+def test_retries_transient_token_errors_then_succeeds(requests_mock, status_code):
+    requests_mock.post(TOKEN_URL, [
+        {"status_code": status_code, "json": {"error": "unavailable"}},
+        {"json": {"accessToken": "token", "expiresIn": 3600, "tokenType": "Bearer"}},
+    ])
+    delays = []
+    provider = TokenProvider(
+        DataPortalHttpClient(BASE_URL), "client-id", "client-secret",
+        monotonic=FakeClock(), sleep=delays.append,
+        random_uniform=lambda minimum, maximum: maximum,
+    )
+
+    assert provider.get_token().value == "token"
+    assert requests_mock.call_count == 2
+    assert delays == [1.0]
+
+
+@pytest.mark.parametrize("status_code", [400, 401])
+# Ungültige Anfragen und Zugangsdaten werden nicht wiederholt.
+def test_does_not_retry_permanent_token_errors(requests_mock, status_code):
+    requests_mock.post(TOKEN_URL, status_code=status_code, json={"error": "invalid_client"})
+    provider = TokenProvider(
+        DataPortalHttpClient(BASE_URL), "client-id", "client-secret",
+        monotonic=FakeClock(), sleep=lambda _: pytest.fail("must not retry"),
+    )
+
+    with pytest.raises(TokenRequestError):
+        provider.get_token()
+
+    assert requests_mock.call_count == 1
+
+
+# Nach ausgeschöpften Wiederholungen endet der Tokenabruf mit dem letzten Fehler.
+def test_token_retries_are_bounded(requests_mock):
+    requests_mock.post(TOKEN_URL, exc=requests.ConnectionError("down"))
+    provider = TokenProvider(
+        DataPortalHttpClient(BASE_URL), "client-id", "client-secret",
+        monotonic=FakeClock(), sleep=lambda _: None, max_transient_retries=2,
+    )
+
+    with pytest.raises(TokenRequestError):
+        provider.get_token()
+
+    assert requests_mock.call_count == 3

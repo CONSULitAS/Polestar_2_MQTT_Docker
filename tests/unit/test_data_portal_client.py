@@ -416,6 +416,7 @@ def test_stops_after_one_token_refresh(
         (500, DataPortalServerError),
         (502, DataPortalServerError),
         (503, DataPortalServiceUnavailableError),
+        (504, DataPortalServiceUnavailableError),
     ],
 )
 # HTTP-Fehler werden in die jeweils passende fachliche Exception übersetzt.
@@ -584,3 +585,80 @@ def test_combined_retry_budget_is_bounded(requests_mock):
         client.get_battery(VIN)
     assert requests_mock.call_count == 4
     assert provider.force_refresh_calls == [False, False, True, False]
+
+
+# Ein Gateway-Timeout (504) gilt als temporär und wird mit Backoff wiederholt.
+def test_retries_gateway_timeout(requests_mock):
+    requests_mock.get(BATTERY_URL, [{"status_code": 504}, {"json": battery_payload()}])
+    delays = []
+    client, _ = make_client(sleep=delays.append)
+
+    assert client.get_battery(VIN) == battery_payload()
+    assert len(delays) == 1
+
+
+# Ein Retry-After oberhalb der Backoff-Obergrenze blockiert nicht, sondern endet sofort.
+def test_retry_after_beyond_backoff_cap_fails_without_waiting(requests_mock):
+    requests_mock.get(BATTERY_URL, status_code=429, headers={"Retry-After": "3600"})
+    client, _ = make_client(max_backoff=30.0, sleep=lambda _: pytest.fail("must not wait"))
+
+    with pytest.raises(DataPortalRateLimitError):
+        client.get_battery(VIN)
+
+    assert requests_mock.call_count == 1
+
+
+@pytest.mark.parametrize("code", ["AUTHZ_VIN_UNAUTHORIZED", "AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE"])
+# Eine fahrzeugbezogene 403-Verweigerung beendet den Zyklus ohne weitere Endpunktabrufe.
+def test_vehicle_access_denial_stops_catalog(requests_mock, code):
+    catalog = catalog_for_tests()
+    for endpoint in catalog:
+        requests_mock.get(BASE_URL + endpoint.request_path(VIN), status_code=403, json={
+            "error": {"code": code, "message": "denied"},
+        })
+    client, _ = make_client()
+
+    with pytest.raises(VehicleNotAuthorizedError) as error:
+        client.get_catalog(catalog, VIN)
+
+    assert error.value.status_code == 403
+    assert requests_mock.call_count == 1
+
+
+# Ein fehlender Scope betrifft nur den einzelnen Endpunkt; der Zyklus läuft weiter.
+def test_missing_scope_403_remains_endpoint_failure(requests_mock):
+    catalog = catalog_for_tests()
+    for endpoint in catalog:
+        requests_mock.get(BASE_URL + endpoint.request_path(VIN), json={"data": {}})
+    requests_mock.get(BASE_URL + catalog[0].request_path(VIN), status_code=403, json={
+        "error": {"code": "AUTHZ_SCOPE_MISSING", "message": "missing scope"},
+    })
+    client, _ = make_client()
+
+    results, failures = client.get_catalog(catalog, VIN)
+
+    assert failures == {catalog[0].path_template: "DataPortalForbiddenError"}
+    assert len(results) == len(catalog) - 1
+
+
+# Nach Ablauf der Zyklusfrist werden verbleibende Endpunkte ohne Request übersprungen.
+def test_catalog_deadline_skips_remaining_endpoints(requests_mock):
+    from polestar_mqtt.polestar_api import CYCLE_DEADLINE_FAILURE
+
+    catalog = catalog_for_tests()
+    for endpoint in catalog:
+        requests_mock.get(BASE_URL + endpoint.request_path(VIN), json={"data": {}})
+    ticks = iter([0.0, 5.0, 10.0])
+    client, _ = make_client()
+
+    results, failures = client.get_catalog(
+        catalog, VIN, deadline=5.0, monotonic=lambda: next(ticks),
+    )
+
+    assert list(results) == [catalog[0].path_template]
+    assert failures == {
+        catalog[1].path_template: CYCLE_DEADLINE_FAILURE,
+        catalog[2].path_template: CYCLE_DEADLINE_FAILURE,
+    }
+    assert requests_mock.call_count == 1
+    assert client._http_client.request_count == 1

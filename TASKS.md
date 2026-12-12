@@ -10,11 +10,12 @@ Die regulären Startwege verwenden vorerst den Data-Portal-Einmallauf.
 
 ## Offene Laufzeitaufgaben
 
-- [ ] Dauerhaftes Polling, Fehlererholung und sauberes Herunterfahren (M7).
-- [ ] Automatischen MQTT-Reconnect und Wiederveröffentlichung im Dauerbetrieb umsetzen; Container-Status und LWT im Einmallauf sind abgeschlossen.
-- [ ] Docker-HEALTHCHECK implementieren und im Dockerfile einbinden.
+- [ ] Dauerbetrieb über mehrere echte Zyklen und Broker-Neustart beobachten; Neustart nach Absturz und `unhealthy`-Übergang im Container prüfen (M7).
 - [ ] Separate OpenWB-Weiterleitung einschließlich konfigurierbarem Ziel-Topic umsetzen.
 - [ ] Telemetrie-/Response-Validierung und strukturierte Diagnose weiter härten.
+- [ ] Tageszähler über Neustarts persistieren; klären, ob `/token` auf das Tageslimit zählt (M7).
+- [ ] Zyklusübergreifende Endpunktausschlüsse, Antwortvertrag (`meta`, Veralten) und Scope-Verhalten gemäß M7-Ergänzungen umsetzen.
+- [ ] `is-at-charge-location` für Polestar 2 ausschließen und `charge-locations` per `debug_responses` prüfen.
 - [ ] Container-/Release-Abnahme gemäß M8/M8A/M9 abschließen.
 
 ## Nächster vorbereiteter Umsetzungsschritt
@@ -26,6 +27,14 @@ im [M7-Plan](documentation/Migration-Tasks-Data-Portal-API.md#vorbereiteter-näc
 Die Umsetzung ist offen; Planbasis ist Commit `644ead8`.
 
 ## Chronologischer Verlauf
+
+- [x] 2026-12-01: Lokalen Dauerbetrieb über vier echte Zyklen beobachtet: erster Zyklus 14 Endpunkte / 16 Calls, danach je 5 schnelle Endpunkte / 5 Calls ohne erneuten Token- oder Fahrzeuglistenabruf – entspricht der Planung (≈ 2.100 Calls/Tag).
+
+- [x] 2026-12-01: Dauerbetrieb (`polestar_mqtt.service`) umgesetzt und als Container- und `run_local.sh`-Standard eingebunden: MQTT vor API, eine persistente Verbindung mit Reconnect und erneutem `online`, gestaffeltes Polling (270 s / 1800 s, ≈ 2.100 geplante Calls/Tag), Budgetprüfung beim Start, Tageszähler `container/api_calls_today`, Zyklusfrist, stündliche Fahrzeugprüfung, 30-min-Pause bei Berechtigungsfehlern, unterbrechbare Wartezeiten, SIGTERM mit bestätigtem `offline`, Heartbeat-Healthcheck und `restart: unless-stopped`. Einmallauf in wiederverwendbare Schritte zerlegt (Verhalten unverändert) und mit klarer MQTT-Fehlermeldung. Ruff, 464 Unit- und 4 MQTT-Integrationstests erfolgreich; lokaler Dauerlauf gegen echte API und Mosquitto mit sauberem SIGTERM. Container-Abnahme bestanden: `healthy` nach 10 s, UID 999, erster Zyklus mit 16 Calls, `docker stop` mit Exit-Code 0 und retained `offline`.
+
+- [x] 2026-12-01: Lokalen Einmallauf ausgewertet und Calls je Lauf nachgemessen: Abbruch mit `gaierror`, weil `MQTT_BROKER` in `.env_local` noch der Platzhalter `mqtt.example.local` war; die API-Abrufe liefen zuvor vollständig durch. `is-at-charge-location` lieferte `404 / DATA_NOT_AVAILABLE` (stützt die Web-Doku: nur Polestar 3). Ein Lauf braucht nachgemessen 17 Calls (16 mit `POLESTAR_MODEL="Polestar 2"`). Folgeaufgaben (Startreihenfolge, Fehlermeldung, gestaffeltes Polling, Modellliste) in M7 erfasst.
+
+- [x] 2026-12-01: Abgleich mit der Data-Portal-Dokumentation umgesetzt (erster Teil): optionaler Modellfilter `POLESTAR_MODEL` über `x-supported-models`, Abbruch des Katalogabrufs bei fahrzeugbezogenem `403` (`AUTHZ_*`), `502`/`504` als temporäre Fehler, `Retry-After` oberhalb der Backoff-Grenze ohne Blockieren, höchstens ein 401-Token-Neubezug je Request und begrenzte Retries am Token-Endpunkt. Ruff und 436 Unit-Tests erfolgreich; lokaler API-Lauf mangels `.env`/`.env_local` nicht ausgeführt. Offene Punkte als M7-Ergänzungen erfasst.
 
 - [x] 2026-10-10: Betriebsstatus und Offline-LWT im Einmallauf umgesetzt: gültiger Battery-Abrufzeitpunkt, redigierte Fehlercodes und Exception-Typen sowie Credential-Status. Ruff und 414 Unit-Tests, vier MQTT-Integrationstests einschließlich LWT nach Prozessabbruch und lokaler API-/MQTT-Lauf mit 278 bestätigten Publishes erfolgreich. Dauerlauf-Integration separat offen.
 

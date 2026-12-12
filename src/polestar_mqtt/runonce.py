@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import socket
+from dataclasses import dataclass, field
 from threading import Event
+from typing import Callable
 from time import monotonic
 
 import paho.mqtt.client as mqtt
 
 from polestar_mqtt.config import ConfigurationError, DataPortalConfig
 from polestar_mqtt.openapi_catalog import (
-    aggregate_scopes, build_endpoint_catalog, load_openapi_document,
+    Endpoint, aggregate_scopes, build_endpoint_catalog, filter_catalog_by_model,
+    load_openapi_document,
 )
 from polestar_mqtt.operational_status import OperationalStatus, configure_last_will
 from polestar_mqtt.polestar_api import (
@@ -31,6 +34,18 @@ MQTT_TIMEOUT_SECONDS = 30.0
 
 class MqttRunError(RuntimeError):
     """A connection or publication could not be confirmed."""
+
+
+def describe_mqtt_error(error: BaseException) -> str | None:
+    """Name common broker connection problems without hosts or credentials."""
+
+    if isinstance(error, socket.gaierror):
+        return "MQTT broker host could not be resolved"
+    if isinstance(error, ConnectionRefusedError):
+        return "MQTT broker refused the connection"
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return "MQTT broker connection timed out"
+    return None
 
 
 class ConfirmedPublisher:
@@ -60,52 +75,87 @@ def run_once(config: DataPortalConfig) -> tuple[int, int]:
         return _run_once(config, inventory)
 
 
-def _run_once(config: DataPortalConfig, inventory: ManagedTopicInventory) -> tuple[int, int]:
-    catalog = build_endpoint_catalog(load_openapi_document(config.openapi_file))
-    scope = aggregate_scopes(catalog)
-    mapping = load_topic_mapping(config.mqtt_topic_mapping_file, config.mqtt_base_topic)
-    battery_path = "/v1/vehicles/{vin}/telemetry/battery"
+BATTERY_PATH = "/v1/vehicles/{vin}/telemetry/battery"
 
-    responses, failures = {}, {}
-    fatal_error = None
-    battery_timestamp = None
-    source_time_unknown = False
-    endpoint_logs = {}
+
+@dataclass
+class CycleResult:
+    """Validated API responses and diagnostics of one fetch."""
+
+    responses: dict[str, dict] = field(default_factory=dict)
+    failures: dict[str, str] = field(default_factory=dict)
+    endpoint_logs: dict[str, tuple[str, str]] = field(default_factory=dict)
+    fatal_error: Exception | None = None
+    battery_timestamp: str | None = None
+    source_time_unknown: bool = False
+
+
+@dataclass
+class PublicationPlan:
+    """Validated MQTT output of one fetch, computed before any publication."""
+
+    publications: list[tuple[str, list]]
+    log_publications: list[tuple[str, str]]
+    dynamic_topics: set[str]
+
+
+def load_catalog(config: DataPortalConfig) -> tuple[Endpoint, ...]:
+    return filter_catalog_by_model(
+        build_endpoint_catalog(load_openapi_document(config.openapi_file)), config.vehicle_model,
+    )
+
+
+def fetch_cycle(
+    config: DataPortalConfig, api: DataPortalClient, catalog: tuple[Endpoint, ...],
+    *, check_vehicle: bool = True, deadline: float | None = None,
+    monotonic: Callable[[], float] = monotonic,
+) -> CycleResult:
+    """Read and validate endpoints; any unexpected error becomes the fatal result."""
+
     try:
-        with DataPortalHttpClient(config.api_base_url) as http:
-            provider = TokenProvider(http, config.client_id, config.client_secret, scope=scope)
-            api = DataPortalClient(http, provider, config.account_id)
+        if check_vehicle:
             api.ensure_vehicle_authorized(config.vin)
-            responses, failures = api.get_catalog(catalog, config.vin)
-            for endpoint_path, payload in list(responses.items()):
-                try:
-                    if not isinstance(payload.get("data"), dict):
-                        raise DataPortalResponseError("Endpoint response contains no data object")
-                    meta = payload.get("meta", {})
-                    if not isinstance(meta, dict):
-                        raise DataPortalResponseError("Endpoint response contains invalid metadata")
-                    for section in (payload["data"], meta):
-                        vin = section.get("vin")
-                        if vin is not None and (
-                            not isinstance(vin, str) or vin.strip().upper() != config.vin
-                        ):
-                            raise DataPortalResponseError("Endpoint response VIN does not match")
-                    api.extract_source_timestamp(payload)
-                    if endpoint_path == battery_path:
-                        api.extract_soc(payload)
-                        api.validate_response_vin(payload, config.vin)
-                except DataPortalResponseError as error:
-                    failures[endpoint_path] = "DataPortalResponseError"
-                    _, timestamp = api.endpoint_logs[endpoint_path]
-                    api.endpoint_logs[endpoint_path] = (local_error_state(error), timestamp)
-                    del responses[endpoint_path]
-            endpoint_logs = api.endpoint_logs
-            if battery_path in responses:
-                battery_timestamp = endpoint_logs[battery_path][1]
-                source_time_unknown = api.extract_source_timestamp(responses[battery_path]) is None
+        responses, failures = api.get_catalog(
+            catalog, config.vin, deadline=deadline, monotonic=monotonic,
+        )
+        for endpoint_path, payload in list(responses.items()):
+            try:
+                if not isinstance(payload.get("data"), dict):
+                    raise DataPortalResponseError("Endpoint response contains no data object")
+                meta = payload.get("meta", {})
+                if not isinstance(meta, dict):
+                    raise DataPortalResponseError("Endpoint response contains invalid metadata")
+                for section in (payload["data"], meta):
+                    vin = section.get("vin")
+                    if vin is not None and (
+                        not isinstance(vin, str) or vin.strip().upper() != config.vin
+                    ):
+                        raise DataPortalResponseError("Endpoint response VIN does not match")
+                api.extract_source_timestamp(payload)
+                if endpoint_path == BATTERY_PATH:
+                    api.extract_soc(payload)
+                    api.validate_response_vin(payload, config.vin)
+            except DataPortalResponseError as error:
+                failures[endpoint_path] = "DataPortalResponseError"
+                _, timestamp = api.endpoint_logs[endpoint_path]
+                api.endpoint_logs[endpoint_path] = (local_error_state(error), timestamp)
+                del responses[endpoint_path]
+        result = CycleResult(responses, failures, api.endpoint_logs)
+        if BATTERY_PATH in responses:
+            result.battery_timestamp = result.endpoint_logs[BATTERY_PATH][1]
+            result.source_time_unknown = (
+                api.extract_source_timestamp(responses[BATTERY_PATH]) is None
+            )
+        return result
     except Exception as error:
-        fatal_error = error
-        responses, failures = {}, {}
+        return CycleResult(fatal_error=error)
+
+
+def plan_publications(
+    config: DataPortalConfig, catalog: tuple[Endpoint, ...], mapping: dict,
+    inventory: ManagedTopicInventory, result: CycleResult,
+) -> PublicationPlan:
+    """Validate every planned topic; the complete catalog guards the log namespace."""
 
     publications = []
     dynamic_topics = set()
@@ -123,17 +173,17 @@ def _run_once(config: DataPortalConfig, inventory: ManagedTopicInventory) -> tup
         for topic in targets:
             validate_telemetry_topic(topic)
     for endpoint in catalog:
-        if endpoint.path_template not in responses:
+        if endpoint.path_template not in result.responses:
             continue
         root = config.mqtt_base_topic.rstrip("/") + endpoint.topic_root
         validate_publish_topic(root)
-        payload = responses[endpoint.path_template]
+        payload = result.responses[endpoint.path_template]
         for topic, _ in flatten_json_topics(root, payload):
             validate_telemetry_topic(topic)
             if topic in dynamic_topics:
                 raise TopicMappingError("Dynamic endpoint topics overlap")
             dynamic_topics.add(topic)
-        endpoint_mapping = mapping if endpoint.path_template == battery_path else {}
+        endpoint_mapping = mapping if endpoint.path_template == BATTERY_PATH else {}
         planned = prepare_json_topics(root, payload, mapping=endpoint_mapping)
         publications.append((endpoint.path_template, planned))
     validate_mapping_targets(mapping, dynamic_topics)
@@ -142,14 +192,64 @@ def _run_once(config: DataPortalConfig, inventory: ManagedTopicInventory) -> tup
     })
     log_publications = []
     for endpoint in catalog:
-        if endpoint.path_template not in endpoint_logs:
+        if endpoint.path_template not in result.endpoint_logs:
             continue
         root = config.mqtt_base_topic.rstrip("/") + endpoint.topic_root + "/log"
-        state, timestamp = endpoint_logs[endpoint.path_template]
+        state, timestamp = result.endpoint_logs[endpoint.path_template]
         for name, value in (("state", state), ("timestamp", timestamp)):
             topic = root + "/" + name
             validate_publish_topic(topic)
             log_publications.append((topic, value))
+    return PublicationPlan(publications, log_publications, dynamic_topics)
+
+
+def publish_cycle(
+    publisher: ConfirmedPublisher, status: OperationalStatus,
+    inventory: ManagedTopicInventory, plan: PublicationPlan, result: CycleResult,
+) -> int:
+    """Publish status, logs and telemetry; return the number of telemetry/log topics."""
+
+    status.result(battery_timestamp=result.battery_timestamp, failures=result.failures,
+                  fatal_error=result.fatal_error,
+                  source_time_unknown=result.source_time_unknown)
+    if result.fatal_error is not None:
+        raise result.fatal_error
+    topics = []
+    for topic, value in plan.log_publications:
+        publisher.publish(topic, value, qos=1, retain=True)
+        topics.append(topic)
+    for endpoint_path, planned in plan.publications:
+        desired = [topic for topic, _ in planned]
+        changed = (sorted(desired) != inventory.endpoints.get(endpoint_path, [])
+                   or endpoint_path in inventory.pending)
+        obsolete = inventory.begin(endpoint_path, desired) if changed else []
+        for topic, value in planned:
+            publisher.publish(topic, serialize_json_scalar(value), qos=1, retain=True)
+            topics.append(topic)
+        for topic in obsolete:
+            publisher.publish(topic, "", qos=1, retain=True)
+            topics.append(topic)
+        if changed:
+            inventory.finish(endpoint_path, desired)
+    if not plan.dynamic_topics:
+        raise DataPortalResponseError("No publishable endpoint data is available")
+    return len(topics)
+
+
+def _run_once(config: DataPortalConfig, inventory: ManagedTopicInventory) -> tuple[int, int]:
+    catalog = load_catalog(config)
+    scope = aggregate_scopes(catalog)
+    mapping = load_topic_mapping(config.mqtt_topic_mapping_file, config.mqtt_base_topic)
+
+    try:
+        with DataPortalHttpClient(config.api_base_url) as http:
+            provider = TokenProvider(http, config.client_id, config.client_secret, scope=scope)
+            api = DataPortalClient(http, provider, config.account_id)
+            result = fetch_cycle(config, api, catalog)
+    except Exception as error:
+        result = CycleResult(fatal_error=error)
+    fatal_error = result.fatal_error
+    plan = plan_publications(config, catalog, mapping, inventory, result)
 
     connected = Event()
     accepted = False
@@ -182,30 +282,8 @@ def _run_once(config: DataPortalConfig, inventory: ManagedTopicInventory) -> tup
         publisher = ConfirmedPublisher(client)
         status = OperationalStatus(publisher, config)
         status.start()
-        status.result(battery_timestamp=battery_timestamp, failures=failures,
-                      fatal_error=fatal_error, source_time_unknown=source_time_unknown)
-        if fatal_error is not None:
-            raise fatal_error
-        topics = []
-        for topic, value in log_publications:
-            publisher.publish(topic, value, qos=1, retain=True)
-            topics.append(topic)
-        for endpoint_path, planned in publications:
-            desired = [topic for topic, _ in planned]
-            changed = (sorted(desired) != inventory.endpoints.get(endpoint_path, [])
-                       or endpoint_path in inventory.pending)
-            obsolete = inventory.begin(endpoint_path, desired) if changed else []
-            for topic, value in planned:
-                publisher.publish(topic, serialize_json_scalar(value), qos=1, retain=True)
-                topics.append(topic)
-            for topic in obsolete:
-                publisher.publish(topic, "", qos=1, retain=True)
-                topics.append(topic)
-            if changed:
-                inventory.finish(endpoint_path, desired)
-        if not dynamic_topics:
-            raise DataPortalResponseError("No publishable endpoint data is available")
-        return len(topics) + status.count + 1, len(failures)
+        count = publish_cycle(publisher, status, inventory, plan, result)
+        return count + status.count + 1, len(result.failures)
     except Exception as error:
         primary_error = error
         if (status is not None and fatal_error is None
@@ -255,7 +333,8 @@ def main() -> int:
         return 2
     except Exception as error:
         # Transport exceptions can contain credentials, URLs or response data.
-        print(f"Data Portal runonce failed ({type(error).__name__})")
+        reason = describe_mqtt_error(error) or type(error).__name__
+        print(f"Data Portal runonce failed ({reason})")
         return 1
     summary = {
         "data_portal": "partial" if failed_endpoints else "successful",

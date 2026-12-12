@@ -5,9 +5,14 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
 
 ## Komponenten
 - Offizielle Polestar Data Portal M2M API (`pc-api.polestar.com`)
-- Data-Portal-Einmallauf (`src/polestar_mqtt/runonce.py`)
+- Data-Portal-Dauerbetrieb (`src/polestar_mqtt/service.py`): eine MQTT-Verbindung,
+  ein HTTP-/Token-Client und gestaffelte Endpunktabrufe über alle Zyklen
+- Data-Portal-Einmallauf (`src/polestar_mqtt/runonce.py`); stellt zugleich die
+  gemeinsamen Schritte `fetch_cycle()`, `plan_publications()` und
+  `publish_cycle()` bereit, die der Dauerbetrieb je Zyklus verwendet
+- Healthcheck (`src/polestar_mqtt/healthcheck.py`) über eine Heartbeat-Datei
 - MQTT-Broker (z. B. Mosquitto)
-- Geplant: separate OpenWB-v1-Weiterleitung und dauerhafter Polling-Betrieb
+- Geplant: separate OpenWB-v1-Weiterleitung
 
 ## Datenfluss
 1. Dienst liest ENV-Konfiguration.
@@ -73,6 +78,20 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
   einschließlich `data` und `meta`. Battery wird zusätzlich auf SoC, VIN und
   Zeitstempel geprüft; bei Fehlern werden nur ihre Ausgabe und ihr Mapping
   ausgelassen. Der dauerhafte Polling-Ablauf bleibt M7 vorbehalten.
+- `filter_catalog_by_model()` entfernt bei gesetztem `POLESTAR_MODEL` Operationen,
+  deren `x-supported-models` das Modell nicht nennen; Operationen ohne Modellangabe
+  bleiben erhalten, ein im Katalog unbekanntes Modell ist ein Konfigurationsfehler.
+  Der Token-Scope wird aus dem gefilterten Katalog gebildet.
+- Retry-Vertrag der Fachabrufe: `429`, `500`, `502`, `503`, `504` und
+  Transportfehler werden begrenzt mit Jitter wiederholt. Ein `Retry-After` oberhalb
+  der Backoff-Obergrenze führt ohne Wartezeit zum Fehler, statt den Lauf zu
+  blockieren. Pro Request ist höchstens ein durch `401` ausgelöster Token-Neubezug
+  erlaubt, auch über zwischenzeitliche temporäre Fehler hinweg. `403` mit
+  `AUTHZ_VIN_UNAUTHORIZED` oder `AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE` bricht den
+  gesamten Katalogabruf mit `VehicleNotAuthorizedError` ab; andere `403` (z. B.
+  fehlender Scope) bleiben Endpunktfehler.
+- Der `TokenProvider` wiederholt Transportfehler sowie `429`/`5xx` des
+  Token-Endpunkts begrenzt mit Jitter; `400`/`401` werden nicht wiederholt.
 - Der Einmallauf meldet bei bestätigter Veröffentlichung und Fehlern anderer
   Endpunkte `data_portal: partial` und `failed_endpoints`, Exit-Code 0. Sind keine
   publizierbaren Daten vorhanden, endet er vor MQTT mit Exit-Code 1; das bisherige
@@ -118,8 +137,7 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
   Dateien führen zu Exit-Code 2 ohne Ausgabe von Dateiinhalten oder Pfaden.
   Der geladene Snapshot wird nicht automatisch aktualisiert; eine neue Datei
   wirkt erst beim nächsten Prozessstart. Auth-only- und SoC-Diagnose bleiben
-  unabhängig. Der dauerhafte Start-/Polling-Ablauf bleibt M7 vorbehalten;
-  der Container startet aktuell ebenfalls den Einmallauf.
+  unabhängig. Der Dauerbetrieb lädt Katalog und Mapping ebenfalls einmal beim Start.
 - Automatisch übernommen werden nur kompatible `GET`-Operationen unter den
   freigegebenen Telemetrie- und Charging-Pfaden.
 - Token- und Fahrzeuglistenabruf sowie VIN-, SoC- und Sicherheitsvalidierung
@@ -131,7 +149,9 @@ Das Projekt verbindet die Polestar-Cloud-API mit einem lokalen MQTT-Broker.
 
 ## Migrationsstand
 - Der alte Polestar-ID-/GraphQL-Code und seine Tests wurden entfernt.
-- Lokaler Start, Testskript und Docker verwenden den Data-Portal-Einmallauf.
+- Lokaler Start (`./run_local.sh`) und Docker verwenden den Dauerbetrieb;
+  das Testskript prüft Ende-zu-Ende weiterhin mit dem Einmallauf.
 - Die Tests unter `tests/unit/` verwenden die Root-Konfiguration `pytest.ini`.
 - Der Einmallauf publiziert Betriebsstatus, Credential-Zustand und ein Offline-LWT.
-- Dauerhaftes Polling, automatischer MQTT-Reconnect und OpenWB-Weiterleitung bleiben offen.
+- Dauerhaftes Polling mit automatischem MQTT-Reconnect ist umgesetzt (M7);
+  OpenWB-Weiterleitung bleibt offen.

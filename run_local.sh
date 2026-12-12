@@ -8,6 +8,7 @@ VENV_DIR="${SCRIPT_DIR}/.venv"
 REQUIREMENTS_FILE="${SCRIPT_DIR}/src/requirements.txt"
 AUTH_CHECK_MODULE="polestar_mqtt.auth_check"
 DATA_PORTAL_RUNONCE_MODULE="polestar_mqtt.runonce"
+DATA_PORTAL_SERVICE_MODULE="polestar_mqtt.service"
 ENV_FILE="${SCRIPT_DIR}/.env"
 ENV_LOCAL_FILE="${SCRIPT_DIR}/.env_local"
 VENV_PYTHON="${VENV_DIR}/bin/python"
@@ -29,14 +30,14 @@ if [[ ! -f "${ENV_FILE}" ]]; then
 fi
 
 if (( ${#APP_ARGS[@]} > 1 )); then
-    echo "Usage: ./run_local.sh [runonce|auth-check|runonce-DataPortalAPI|soc-check|debug-DataPortalAPI]" >&2
+    echo "Usage: ./run_local.sh [run|runonce|auth-check|runonce-DataPortalAPI|soc-check|debug-DataPortalAPI]" >&2
     exit 1
 fi
 
 RUN_MODE="${APP_ARGS[0]:-run}"
 if [[ "${RUN_MODE}" != "run" && "${RUN_MODE}" != "runonce" && "${RUN_MODE}" != "auth-check" && "${RUN_MODE}" != "soc-check" && "${RUN_MODE}" != "runonce-DataPortalAPI" && "${RUN_MODE}" != "debug-DataPortalAPI" ]]; then
     echo "Unsupported argument: ${APP_ARGS[0]}" >&2
-    echo "Usage: ./run_local.sh [runonce|auth-check|runonce-DataPortalAPI|soc-check|debug-DataPortalAPI]" >&2
+    echo "Usage: ./run_local.sh [run|runonce|auth-check|runonce-DataPortalAPI|soc-check|debug-DataPortalAPI]" >&2
     exit 1
 fi
 
@@ -103,5 +104,10 @@ fi
 export PYTHONPATH="${SCRIPT_DIR}/src${PYTHONPATH:+:${PYTHONPATH}}"
 export MQTT_TOPIC_MAPPING_FILE="${MQTT_TOPIC_MAPPING_FILE:-${SCRIPT_DIR}/local-files/mqtt_topic_mapping.csv}"
 export MQTT_TOPIC_STATE_FILE="${MQTT_TOPIC_STATE_FILE:-${SCRIPT_DIR}/local-files/mqtt_topic_state.json}"
-echo "Starting one-time Data Portal read and MQTT publication (polling is not implemented yet)"
+export POLESTAR_HEALTH_FILE="${POLESTAR_HEALTH_FILE:-${TMPDIR:-/tmp}/polestar_mqtt.health}"
+if [[ "${RUN_MODE}" == "run" ]]; then
+    echo "Starting continuous Data Portal polling with MQTT publication (stop with Ctrl+C)"
+    exec "${VENV_PYTHON}" -m "${DATA_PORTAL_SERVICE_MODULE}"
+fi
+echo "Starting one-time Data Portal read and MQTT publication"
 exec "${VENV_PYTHON}" -m "${DATA_PORTAL_RUNONCE_MODULE}"

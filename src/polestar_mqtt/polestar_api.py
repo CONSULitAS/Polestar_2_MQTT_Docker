@@ -25,10 +25,16 @@ DEFAULT_CONNECT_TIMEOUT_SECONDS = 10.0
 DEFAULT_READ_TIMEOUT_SECONDS = 30.0
 BATTERY_SCOPE = "pdp-telemetry/battery"
 TOKEN_EXPIRY_MARGIN_SECONDS = 60.0
-TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503})
+TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+TOKEN_TRANSIENT_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+# Documented 403 codes that apply to the vehicle, not to a single endpoint scope.
+VEHICLE_ACCESS_ERROR_CODES = frozenset({
+    "AUTHZ_VIN_UNAUTHORIZED", "AUTHZ_VEHICLE_MARKET_NOT_ELIGIBLE",
+})
 DEFAULT_MAX_TRANSIENT_RETRIES = 3
 DEFAULT_INITIAL_BACKOFF_SECONDS = 1.0
 DEFAULT_MAX_BACKOFF_SECONDS = 30.0
+CYCLE_DEADLINE_FAILURE = "CycleDeadlineExceeded"
 logger = logging.getLogger(__name__)
 NO_VEHICLE_DATA_PATTERN = re.compile(r"No .* data is available for this vehicle")
 
@@ -178,6 +184,7 @@ class DataPortalHttpClient:
         self.session = session if session is not None else requests.Session()
         self._owns_session = session is None
         self._sensitive_values: set[str] = set()
+        self.request_count = 0
         self.session.headers.setdefault("Accept", "application/json")
 
     def request(
@@ -198,6 +205,8 @@ class DataPortalHttpClient:
             headers.get("x-client-id", ""),
             body.get("clientId", ""), body.get("clientSecret", ""),
         )))
+        # Every attempt counts towards the portal's daily call limit.
+        self.request_count += 1
         response = self.session.request(method, f"{self.base_url}{path}", **kwargs)
         if response.status_code >= 400:
             code, message = _error_details(response)
@@ -273,7 +282,21 @@ class TokenProvider:
         *,
         scope: str = BATTERY_SCOPE,
         monotonic: Callable[[], float] = time.monotonic,
+        max_transient_retries: int = DEFAULT_MAX_TRANSIENT_RETRIES,
+        initial_backoff: float = DEFAULT_INITIAL_BACKOFF_SECONDS,
+        max_backoff: float = DEFAULT_MAX_BACKOFF_SECONDS,
+        sleep: Callable[[float], None] = time.sleep,
+        random_uniform: Callable[[float, float], float] = random.uniform,
     ) -> None:
+        if max_transient_retries < 0:
+            raise ValueError("max_transient_retries must not be negative")
+        if initial_backoff <= 0 or max_backoff <= 0:
+            raise ValueError("backoff values must be greater than zero")
+        self._max_transient_retries = max_transient_retries
+        self._initial_backoff = initial_backoff
+        self._max_backoff = max_backoff
+        self._sleep = sleep
+        self._random_uniform = random_uniform
         self._http_client = http_client
         self._client_id = client_id
         self._client_secret = client_secret
@@ -293,8 +316,22 @@ class TokenProvider:
         ):
             return self._token
 
-        self._token = self._request_new_token(now)
-        return self._token
+        retries = 0
+        while True:
+            try:
+                self._token = self._request_new_token(self._monotonic())
+                return self._token
+            except TokenRequestError as error:
+                # Credential and request errors are permanent; only outages are retried.
+                transient = error.status_code is None or (
+                    error.status_code in TOKEN_TRANSIENT_STATUS_CODES
+                )
+                if not transient or retries >= self._max_transient_retries:
+                    raise
+                self._sleep(self._random_uniform(
+                    0.0, min(self._initial_backoff * (2**retries), self._max_backoff),
+                ))
+                retries += 1
 
     def _request_new_token(self, requested_at: float) -> AccessToken:
         try:
@@ -447,8 +484,14 @@ class DataPortalClient:
             raise DataPortalResponseError("Vehicle endpoint returned a non-object response")
         return payload
 
+    def reset_exclusions(self) -> None:
+        """Allow endpoints excluded for missing vehicle data to be requested again."""
+
+        self._excluded_paths.clear()
+
     def get_catalog(
-        self, catalog: tuple[Endpoint, ...], vin: str,
+        self, catalog: tuple[Endpoint, ...], vin: str, *,
+        deadline: float | None = None, monotonic: Callable[[], float] = time.monotonic,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
         """Read endpoints and retain safe diagnostics for requests made in this cycle."""
 
@@ -456,9 +499,15 @@ class DataPortalClient:
         failures = {}
         self.endpoint_logs = {}
         for endpoint in catalog:
+            if deadline is not None and monotonic() >= deadline:
+                # Skipped without a request; the caller keeps the endpoint due.
+                failures[endpoint.path_template] = CYCLE_DEADLINE_FAILURE
+                continue
             state = "OK"
             try:
                 responses[endpoint.path_template] = self.get_endpoint(endpoint, vin)
+            except VehicleNotAuthorizedError:
+                raise
             except (DataPortalRequestError, DataPortalResponseError, TokenProviderError) as error:
                 if not isinstance(error, DataPortalRequestError) or error.status_code is None:
                     if not isinstance(error, DataPortalEndpointExcludedError):
@@ -504,6 +553,7 @@ class DataPortalClient:
         if path in self._excluded_paths:
             raise DataPortalEndpointExcludedError("Endpoint excluded for this run")
         transient_retries = 0
+        # At most one 401-triggered renewal per request, even across transient errors.
         auth_retry_used = False
         refresh_next = False
 
@@ -524,7 +574,9 @@ class DataPortalClient:
 
             if response.status_code == 200:
                 return response
-            _, message = _error_details(response)
+            code, message = _error_details(response)
+            if response.status_code == 403 and code in VEHICLE_ACCESS_ERROR_CODES:
+                self._raise_response_error(response, endpoint_name, VehicleNotAuthorizedError)
             if (
                 response.status_code >= 400
                 and re.match(r"/v1/vehicles/[^/]+/(telemetry|charging)/", path)
@@ -540,13 +592,25 @@ class DataPortalClient:
                 response.status_code in TRANSIENT_HTTP_STATUS_CODES
                 and transient_retries < self._max_transient_retries
             ):
-                self._sleep(self._backoff_seconds(transient_retries, response))
-                transient_retries += 1
-                continue
+                delay = self._backoff_seconds(transient_retries, response)
+                if delay is not None:
+                    self._sleep(delay)
+                    transient_retries += 1
+                    continue
             self._raise_response_error(response, endpoint_name)
 
-    def _raise_response_error(self, response: requests.Response, endpoint_name: str) -> None:
+    def _raise_response_error(
+        self,
+        response: requests.Response,
+        endpoint_name: str,
+        error_type: type[DataPortalRequestError] | None = None,
+    ) -> None:
         try:
+            if error_type is not None:
+                raise error_type(
+                    f"{endpoint_name} endpoint denied vehicle access",
+                    status_code=response.status_code,
+                )
             self._raise_for_status(response.status_code, endpoint_name)
         except DataPortalRequestError as error:
             error.endpoint_log_state = getattr(
@@ -558,7 +622,9 @@ class DataPortalClient:
         self,
         retry_number: int,
         response: requests.Response | None,
-    ) -> float:
+    ) -> float | None:
+        """Return the next delay, or None when Retry-After exceeds the backoff cap."""
+
         maximum = min(
             self._initial_backoff * (2**retry_number),
             self._max_backoff,
@@ -567,6 +633,9 @@ class DataPortalClient:
         if response is not None:
             retry_after = self._parse_retry_after(response.headers.get("Retry-After"))
             if retry_after is not None:
+                # Long waits (e.g. an exhausted daily quota) are left to the next cycle.
+                if retry_after > self._max_backoff:
+                    return None
                 delay = max(delay, retry_after)
         return delay
 
@@ -598,6 +667,7 @@ class DataPortalClient:
             500: DataPortalServerError,
             502: DataPortalServerError,
             503: DataPortalServiceUnavailableError,
+            504: DataPortalServiceUnavailableError,
         }
         error_type = error_types.get(status_code, DataPortalRequestError)
         raise error_type(
